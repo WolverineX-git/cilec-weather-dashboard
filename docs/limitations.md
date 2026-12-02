@@ -35,3 +35,6 @@ Bezplatný Open-Meteo endpoint má podmínky nekomerčního použití a limity. 
 5. Provozní sledování výpadků a testování změn schémat oficiálních rozhraní.
 
 Před jakýmkoli zveřejněním je plánována uživatelská kontrola, architektonické review a code review.
+
+
+Historie ERA5 se automaticky doplňuje celým denním záznamem ČHMÚ Poděbrady, pokud den v ERA5 chybí nebo má méně dostupných denních teplotních statistik. Zdroj a typ zůstávají uvedené v detailu, tabulce a CSV; teploty ze stanice vzdálené přibližně 14 km se nevydávají za reanalýzu pro bod Čilce. Denní hodnoty různých zdrojů se navzájem neslučují.

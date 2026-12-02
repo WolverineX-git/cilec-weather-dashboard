@@ -1,6 +1,6 @@
 import Chart from 'chart.js/auto';
 import { dailyTemperatureBounds } from './chart-bounds.mjs';
-import {forecastOptions,normalizeFilters,mainRows} from './filters.mjs';
+import {forecastOptions,normalizeFilters,mainRows,historicalDay} from './filters.mjs';
 import { buildModelAverage } from './average.mjs';
 import zoomPlugin from 'chartjs-plugin-zoom';
 import { HOUR, DAY, localParts, localMidnight, addDays, datesFrom, kindName, present, aggregate, comparableErrors, csv, frostEvents } from './weather.mjs';
@@ -53,10 +53,11 @@ const getDay = (s: Source | undefined, date: string) => {
   return undefined;
 };
 const dayFor = (date: string): Daily | undefined => {
+  if (date < today) return historicalDay(data.sources,date,historyId) as Daily | undefined;
   const s = date < today ? reference() : selectedForecast();
   const d = getDay(s, date); return d ? { ...d, sourceId: s!.id } : undefined;
 };
-const shownSources = () => allSources().filter(s => s.id===reference()?.id || s.id===selectedForecast()?.id || visibleSources.has(s.id));
+const shownSources = () => allSources().filter(s => s.id===reference()?.id || historyId==='era5' && s.id==='chmi' || s.id===selectedForecast()?.id || visibleSources.has(s.id));
 const rows = () => mainRows(data.sources,average,{provider},displayDates(),historyId) as Daily[];
 const metricValue = (d: Daily | undefined, key: string) => {
   if (!d || (key === 'precipitation' && d.coverage.precipitation_hours !== d.coverage.expected_hours)) return null;
@@ -163,7 +164,11 @@ function renderHourly() {
     datasets.push({ label: 'Maximum jedinečných modelů', data: envelopeTimes.map(x => ({ x, y: (slots.get(x)?.model_count || 0) >= 2 ? slots.get(x)!.maximum : null })), borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(115,145,151,.15)', fill: '-1', spanGaps: false });
   }
   for (const s of sources) {
-    const records = (selectedDay ? fineRecords(s) : s.records).filter(r=>s.records.some(p=>p.kind==='observation'||p.kind==='reanalysis') ? r.kind!=='forecast' && Date.parse(r.time)<=anchorNow() : r.kind==='forecast' && Date.parse(r.time)>=Math.floor(anchorNow()/HOUR)*HOUR);
+    const records = (selectedDay ? fineRecords(s) : s.records).filter(r=>s.records.some(p=>p.kind==='observation'||p.kind==='reanalysis') ? r.kind!=='forecast' && Date.parse(r.time)<=anchorNow() : r.kind==='forecast' && Date.parse(r.time)>=Math.floor(anchorNow()/HOUR)*HOUR).filter(r=>{
+      if(historyId!=='era5'||s.id!=='chmi'||visibleSources.has('chmi'))return true;
+      const date=localParts(r.time).date;
+      return historicalDay(data.sources,date,historyId)?.sourceId==='chmi'||!reference()?.records.some(p=>p.time===r.time&&present(p.temperature));
+    });
     const step = selectedDay && s.detail_records?.length ? Math.min(...s.detail_records.map(r => r.interval_hours).filter(v => v > 0 && v <= 1)) * HOUR : HOUR;
     for (const kind of [...new Set(records.map(r => r.kind))]) {
       const map = new Map(records.filter(r => r.kind === kind).map(r => [Date.parse(r.time), r.temperature]));
@@ -278,7 +283,7 @@ function renderSources() {
 function renderAll() {
   try{localStorage.setItem('cilec-filters',JSON.stringify({provider,period,range,showRange:$<HTMLInputElement>('show-range').checked,extra:[...visibleSources]}));}catch{}
   $<HTMLSelectElement>('provider').disabled=period==='history';
-  $('main-provenance').textContent=`Historie: ${reference()?.name || 'nedostupná'}; ${historyId==='era5'?'modelová reanalýza pro bod Čilce se zpožděním':'skutečné měření stanice Poděbrady'}. Předpověď: ${selectedForecast()?.name || 'nedostupná'}. Úsečky ukazují rozpětí modelových extrémů, nikoli nejistotu průměru.`;
+  $('main-provenance').textContent=`Historie: ${reference()?.name || 'nedostupná'}; ${historyId==='era5'?'modelová reanalýza pro bod Čilce; chybějící nebo neúplné denní teploty doplňuje měření ČHMÚ Poděbrady (zdroj uveden u každého dne)':'skutečné měření stanice Poděbrady'}. Předpověď: ${selectedForecast()?.name || 'nedostupná'}. Úsečky ukazují rozpětí modelových extrémů, nikoli nejistotu průměru.`;
   $('day-label').textContent = `${settings.day_start}–${settings.night_start} h`;
   $('night-label').textContent = `${settings.night_start}–${settings.day_start} h`;
   $('frost-column').textContent = `Pod ${fmt(settings.frost_threshold, ' °C')}`;
