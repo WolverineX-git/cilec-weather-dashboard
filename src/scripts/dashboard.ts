@@ -323,7 +323,7 @@ async function init() {
     buttonState('range-control','range',String(range));
     $('source-toggles').innerHTML = allSources().filter(s=>isForecast(s)||s.id==='chmi').map(s=>`<label class="source-toggle" style="--source-color:${esc(s.color)}"><input type="checkbox" value="${esc(s.id)}" ${visibleSources.has(s.id)?'checked':''}/>${esc(s.name)}</label>`).join('');
     $('source-toggles').addEventListener('change', event => { const input = event.target as HTMLInputElement; input.checked ? visibleSources.add(input.value) : visibleSources.delete(input.value); renderAll(); });
-    select.addEventListener('change', () => { provider = select.value; const selected=allSources().find(s=>s.id===provider); if (selected && isForecast(selected)) {weekProvider=provider;weekSelect.value=provider;} selectedDay = null; renderAll(); });
+    select.addEventListener('change', () => { provider = select.value; const selected=allSources().find(s=>s.id===provider); weekProvider=provider;weekSelect.value=provider; selectedDay = null; renderAll(); });
     weekSelect.addEventListener('change', () => { weekProvider=weekSelect.value; provider=weekProvider; select.value=provider; selectedDay=null; renderAll(); });
     $('week-overview').addEventListener('click', event=>{const day=(event.target as HTMLElement).closest<HTMLElement>('[data-day]')?.dataset.day;if(day){provider=weekProvider;select.value=provider;renderDaily();openDay(day);renderFrostEvents();}});
     $('show-frost').addEventListener('change',renderHourly);
