@@ -16,6 +16,14 @@ Python test suite běží před sběrem. Po sběru produkční guard odmítá de
 
 ## Diagnostika
 
+Automatický časovač ověřujte skutečným během s událostí `schedule`, například:
+
+```powershell
+gh run list --repo WolverineX-git/cilec-weather-dashboard --event schedule --limit 5 --json databaseId,event,status,conclusion,createdAt
+```
+
+Stav workflow `active`, platný cron, úspěšný `push` ani ruční `workflow_dispatch` samy o sobě nedokazují funkční časovač. Zkontrolujte také výchozí větev, oprávnění Actions a [stav GitHubu](https://www.githubstatus.com/). Při [incidentu 2. prosince 2026](https://www.githubstatus.com/incidents/121bhnw0ptrb) GitHub hlásil i ztracené spouštěcí události. Ověřovací pětiminutový cron je pouze dočasný diagnostický prostředek; provozní plán zůstává jednou za hodinu v 17. minutě.
+
 | Problém | Kontrola a náprava |
 |---|---|
 | Jeden zdroj hlásí chybu | Ověřte jeho `last_success`, chybovou zprávu a dostupnost oficiálního rozhraní. Ostatní zdroje mohou pokračovat. |

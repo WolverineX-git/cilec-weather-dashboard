@@ -3,8 +3,6 @@ name: Weather data and dashboard
 on:
   schedule:
     - cron: '17 * * * *'
-    # Temporary scheduler verification after the GitHub Actions incident.
-    - cron: '*/5 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
