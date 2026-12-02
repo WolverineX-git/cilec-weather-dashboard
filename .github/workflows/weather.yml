@@ -1,0 +1,151 @@
+name: Weather data and dashboard
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weather-data-and-dashboard
+  cancel-in-progress: false
+
+jobs:
+  collect-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci
+
+      - name: Restore persistent weather state
+        shell: bash
+        run: |
+          if git ls-remote --exit-code --heads origin weather-data >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin weather-data
+            state_sha="$(git rev-parse FETCH_HEAD)"
+            git archive "$state_sha" data | tar -xf -
+            echo "WEATHER_STATE_SHA=$state_sha" >> "$GITHUB_ENV"
+          else
+            echo "No weather-data branch yet; the collector will initialize state."
+            echo 'WEATHER_STATE_SHA=' >> "$GITHUB_ENV"
+          fi
+
+      - name: Test meteorological calculations
+        run: python -m unittest discover -s collector/tests -v
+
+      - name: Collect and aggregate available sources
+        run: python -m collector
+
+      - name: Validate frontend
+        run: |
+          npm test
+          npm run check
+
+      - name: Build static dashboard
+        shell: bash
+        run: |
+          repository_name="${GITHUB_REPOSITORY#*/}"
+          default_base="/$repository_name/"
+          if [ "${repository_name,,}" = "${GITHUB_REPOSITORY_OWNER,,}.github.io" ]; then
+            default_base='/'
+          fi
+          export SITE_URL="${PAGES_SITE_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io}"
+          export BASE_PATH="${PAGES_BASE_PATH:-$default_base}"
+          npm run build
+        env:
+          PAGES_SITE_URL: ${{ vars.SITE_URL }}
+          PAGES_BASE_PATH: ${{ vars.BASE_PATH }}
+
+      - name: Save persistent weather state
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/weather-state-index"
+          git read-tree --empty
+          git add --force -- data
+          state_tree="$(git write-tree)"
+          if [ -n "$WEATHER_STATE_SHA" ] && git diff --quiet "$WEATHER_STATE_SHA^{tree}" "$state_tree"; then
+            echo 'Weather state is unchanged.'
+          else
+            state_commit="$(printf 'Weather state snapshot %s\n' "$(date -u +%FT%TZ)" | git commit-tree "$state_tree")"
+            git push --force-with-lease="refs/heads/weather-data:$WEATHER_STATE_SHA" origin "$state_commit:refs/heads/weather-data"
+          fi
+
+      - name: Upload dashboard for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: dashboard
+          path: dist/
+          retention-days: 7
+
+      - name: Prepare Pages artifact when deployment is enabled
+        if: vars.ENABLE_PAGES_DEPLOY == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/
+
+      - name: Summarize collection
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = Path('public/data/dashboard.json')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write('## Weather collection\n\n')
+              if report.exists():
+                  data = json.loads(report.read_text(encoding='utf-8'))
+                  out.write(f"Generated: {data.get('generated_at', 'unknown')}\n\n")
+                  out.write('| Source | Status | Last success |\n|---|---|---|\n')
+                  for source in data.get('sources', []):
+                      def safe(value):
+                          return str(value or '—').replace('|', '/').replace('\n', ' ')
+                      out.write(f"| {safe(source.get('name'))} | {safe(source.get('status'))} | {safe(source.get('last_success'))} |\n")
+              else:
+                  out.write('No dashboard JSON was produced. Check the preceding steps.\n')
+          PY
+
+  deploy:
+    if: vars.ENABLE_PAGES_DEPLOY == 'true'
+    needs: collect-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed static build
+        id: deployment
+        uses: actions/deploy-pages@v4

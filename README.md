@@ -1,0 +1,99 @@
+# Čilec · Meteorologický dashboard
+
+Lokální, statická aplikace v češtině pro porovnávání meteorologických podmínek v Čilci u Nymburka. Python stahuje a zpracovává skutečně dostupná data, Astro a Chart.js je zobrazují bez aplikačního backendu. Dashboard slouží jako podklad pro jednání se stavebním dozorem; nerozhoduje o vhodnosti provedení stavebních prací.
+
+## Rychlé spuštění ve Windows
+
+Požadavky: Git, Node.js 24 LTS s npm, Python 3.12 nebo novější a přístup k veřejným meteorologickým rozhraním. Vývoj probíhá v PowerShellu. Použití `npm.cmd` obchází omezení spouštění PowerShell skriptů, aniž mění bezpečnostní politiku systému.
+
+V předaném pracovním adresáři je již připraven přenosný Python 3.13.11 se závislostmi. Pro místní spuštění lze použít:
+
+```powershell
+.\.tools\python\python.exe -m collector
+npm.cmd run dev -- --host 127.0.0.1 --port 4321
+```
+
+Přenosný interpreter `.tools/` se neverzuje. Na jiném počítači nebo po čistém klonování nejprve nainstalujte běžný Python 3.12+ z [oficiálních Windows distribucí](https://www.python.org/downloads/windows/). Pro vývoj použijte plnou instalaci s `pip`, modulem `venv` a launcherem `py`; samotný embeddable ZIP tyto nástroje standardně neobsahuje. Volba instalace pro aktuálního uživatele stačí. Otevřete nový PowerShell a ověřte `python --version` nebo `py -3 --version`, potom spusťte:
+
+```powershell
+npm.cmd ci
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m collector
+npm.cmd run dev -- --host 127.0.0.1 --port 4321
+```
+
+Otevřete <http://127.0.0.1:4321/>. Proces vývojového serveru musí zůstat spuštěný. Pokud `python` není v PATH, nahraďte příkaz pro vytvoření prostředí příkazem `py -3 -m venv .venv`; další příkazy už používají konkrétní interpreter prostředí. Aktivace `.venv` není potřeba. Podrobnosti vysvětlují [Windows instalace Pythonu](https://docs.python.org/3.13/using/windows.html) a [dokumentace venv](https://docs.python.org/3/library/venv.html).
+
+Dashboard načítá poslední zpracovaný soubor `public/data/dashboard.json`. Nový sběr spusťte znovu příkazem `python -m collector` s odpovídajícím interpreterem. Lokální vývojový server sám sběr meteorologických dat neplánuje. Po budoucím připojení ke GitHubu jej zajišťuje připravený hodinový workflow.
+
+## Ověření a produkční sestavení
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s collector/tests -v
+npm.cmd test
+npm.cmd run check
+npm.cmd run build
+npm.cmd run preview -- --host 127.0.0.1 --port 4321
+```
+
+Výsledkem sestavení je adresář `dist/`. Verze závislostí JavaScriptu jsou uzamčeny v `package-lock.json`; Python závislosti jsou uvedeny s přesnými verzemi v `requirements.txt`.
+
+## Funkce a význam dat
+
+- Přehledové karty s původem predikcí, stářím dat a stavem zdrojů.
+- Denní sloupcový přehled a navázaný hodinový graf s výběrem dne, zdroje a období.
+- Rozlišení měření, historických modelových hodnot a předpovědí; chybějící údaje zůstávají chybějícími.
+- Porovnání zdrojů, sledování mrazu, srážek a dostupné modelové teploty půdy.
+- Denní tabulka, CSV export, tisk, světlý a tmavý režim.
+
+Výchozí rozsah nabízí 14 dnů historie a 14 dnů výhledu; dnešní den je v grafu zvlášť označen. Skutečné pokrytí závisí na zdroji. Denní období je 06:00–18:00; noc 18:00–06:00 následujícího dne patří k datu začátku noci. Rozhraní pracuje v `Europe/Prague`, uložené časy v UTC. Neúplný den, noc či zdroj nesmí být interpretován jako úplný.
+
+ČHMÚ je referenční zdroj měření. Open-Meteo a MET Norway dodávají modelové hodnoty. Rozpětí dostupných modelů není interval spolehlivosti a jednotlivé modely nemusí být nezávislé. Dostupnost, licence, stanice a omezení jsou popsány v [přehledu zdrojů](docs/providers.md).
+
+## Struktura
+
+```text
+collector/                Python adaptéry, agregace, sběr a testy
+data/raw/                 surové odpovědi zdrojů (lokální provozní data)
+data/normalized/          normalizované záznamy
+data/archive/             komprimované předchozí předpovědi
+public/data/              poslední JSON pro frontend
+src/                      Astro frontend a Chart.js
+docs/                     architektura, metodika, provoz a ADR
+.github/workflows/        hodinový sběr, ověření, sestavení a volitelný deploy
+```
+
+## Následné propojení s GitHubem
+
+Projekt se nyní provozuje lokálně. Vzdálený repozitář nebyl vytvořen a aplikace se tímto postupem automaticky nezveřejňuje.
+
+1. Po kontrole kódu a architektury vytvořte na GitHubu prázdný repozitář. Před veřejným zveřejněním ověřte, zda licence dat dovolují zamýšlený způsob použití, zejména bezplatné nekomerční rozhraní Open-Meteo.
+2. Připojte jej a odešlete lokální historii:
+
+   ```powershell
+   git remote add origin https://github.com/VAS_UCET/cilec-weather-dashboard.git
+   git push -u origin main
+   ```
+
+3. V Actions povolte workflow. Sběr lze spustit ručně přes **Actions → Weather data and dashboard → Run workflow**; plán je každou hodinu v 17. minutě UTC. GitHub negarantuje přesný čas spuštění.
+4. Workflow zakládá a spravuje pomocnou větev `weather-data`. Ukládá v ní provozní adresář `data/` jako jediný aktuální snapshot commit. Nepoužívejte tuto větev pro zdrojový kód ani ruční úpravy.
+5. Pro zveřejnění až po samostatném rozhodnutí nastavte **Settings → Pages → Source → GitHub Actions** a repozitářovou proměnnou `ENABLE_PAGES_DEPLOY` na `true`. Bez této proměnné workflow pouze sbírá, ověřuje a sestavuje.
+
+Workflow odvozuje `SITE_URL` a `BASE_PATH` pro standardní GitHub Pages z účtu a názvu repozitáře; případnou vlastní doménu nebo jinou cestu nastavte stejnojmennými repozitářovými proměnnými. Pro lokální sestavení zůstává výchozí kořen `/`.
+
+Workflow používá vestavěný `GITHUB_TOKEN`; žádný osobní token ani meteorologický klíč se nepřidává do frontendu. Standardní GitHub-hosted runnery jsou ve veřejných repozitářích bez poplatku za výpočet; u soukromých repozitářů a ukládání artefaktů sledujte limity svého tarifu. Podmínky uvádí [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Přesná hodinová dostupnost ani bezplatnost všech budoucích služeb není zaručena.
+
+## Dokumentace
+
+- [Architektura aplikace a dat](docs/architecture.md)
+- [Datový slovník](docs/data-dictionary.md)
+- [Zdroje, licence a referenční stanice](docs/providers.md)
+- [Uživatelská příručka a metodika](docs/user-guide.md)
+- [Provoz a řešení výpadků](docs/operations.md)
+- [Rozsah ověření a ruční kontrola](docs/testing.md)
+- [Známá omezení a další rozvoj](docs/limitations.md)
+- [Výsledky testů a otevřená vizuální kontrola](docs/testing.md)
+- [Architektonická rozhodnutí](docs/adr/0001-static-architecture.md)
+
+Teploty 0 °C a +5 °C jsou orientační ukazatele. Měření vzduchu ani modelová teplota půdy nenahrazují měření skutečné teploty podloží, betonové směsi či konstrukce na staveništi.

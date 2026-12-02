@@ -1,0 +1,42 @@
+# Provoz a řešení výpadků
+
+## Lokální provoz
+
+Sběr spusťte z kořene projektu příkazem `python -m collector` s Pythonem, do kterého byly nainstalovány `requirements.txt`. Pro vývoj slouží `npm.cmd run dev`; pro kontrolu statické verze `npm.cmd run build` a `npm.cmd run preview`. Na Windows nemusí být příkaz `python` v PATH; alternativou je `py -3`, `.venv/Scripts/python.exe` nebo lokální přenosný interpreter v `.tools/python/python.exe`.
+
+Závislosti instalujte pomocí `npm.cmd ci` a `python -m pip install -r requirements.txt`. Nevypínejte systémovou PowerShell execution policy kvůli npm; použijte `npm.cmd`. Nikdy nezapisujte meteorologická přístupová hesla, klíče nebo osobní kontaktní údaje do `public/`.
+
+## Hodinová automatizace na GitHubu
+
+Workflow `Weather data and dashboard` je připraven pro cron `17 * * * *` a ruční `workflow_dispatch`. Cron používá UTC a spouští se v 17. minutě každé hodiny; změna letního času nemění hodinovou frekvenci. GitHub může běh zpozdit nebo přeskočit. U veřejného repozitáře bez aktivity mohou být plánované workflow automaticky pozastaveny; zkontrolujte stránku Actions a [oficiální pravidla plánovaných běhů](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+Sběr se provádí na výchozí větvi a trvalý adresář `data/` se obnoví z větve `weather-data`. Po úspěšných kontrolách workflow nahrazuje její jediný snapshot commit se zachováním všech aktuálně uchovávaných souborů. `--force-with-lease` chrání před přepsáním neočekávané změny větve. Běžné zdrojové commity na `main` se nezapisují.
+
+Po sběru se vždy ověřuje Python test suite, frontend a produkční sestavení. Dashboard artifact lze stáhnout z běhu workflow i při vypnutém Pages deploy. Automatické zveřejnění je možné teprve při `ENABLE_PAGES_DEPLOY=true` a zapnutých GitHub Pages s nasazováním z Actions.
+
+## Diagnostika
+
+| Problém | Kontrola a náprava |
+|---|---|
+| Jeden zdroj hlásí chybu | Ověřte jeho `last_success`, chybovou zprávu a dostupnost oficiálního rozhraní. Ostatní zdroje mohou pokračovat. |
+| Všechna data jsou stará | Zkontrolujte poslední Actions běh, lokální síť, DNS, certifikáty a zda byl spuštěn kolektor. |
+| Teploty nebo noc chybějí | Ověřte skutečný horizont poskytovatele a dostupnost hodin; nedoplňujte nuly ani odhadované měření. |
+| ČHMÚ chybí po prvním spuštění | Ověřte otevřená data a stanici podle `providers.md`; některé historie se získávají až postupným sběrem. |
+| API vrací 403 nebo 429 | Respektujte podmínky, User-Agent, identifikaci a intervaly; neobcházejte omezení agresivním opakováním. |
+| Actions nemůže uložit stav | Ověřte `contents: write`, oprávnění `GITHUB_TOKEN` a pravidla pro větev `weather-data`; neměňte ochranu `main`. |
+| Push odmítne force-with-lease | Pravděpodobně se změnila provozní větev. Zkontrolujte její původ; nový workflow ji znovu načte. |
+| Pages nejsou dostupné | Ověřte opt-in proměnnou, Pages Source, úspěch deploy jobu a Astro `base` pro cestu repozitáře. |
+| Python nenajde časové pásmo | Nainstalujte přesně určené závislosti; Windows potřebuje balíček `tzdata`. |
+| CSV má v Excelu špatné znaky nebo čísla | Použijte řízený import UTF-8, oddělovač středník a desetinnou tečku. Export obsahuje UTF-8 BOM. |
+
+Zachované poslední dobré údaje nejsou důkazem čerstvosti. Při diagnostice vždy rozlišujte `generated_at` celého souboru, `last_success` zdroje, `acquired_at` záznamu a vlastní čas platnosti `time`.
+
+## Retence a záloha
+
+Zálohujte větev `weather-data` nebo provozní adresář `data/`, pokud chcete uchovat starší běhy předpovědí nad rámec 35denní retence. Samotné aktuální API neumí obecně dodat předchozí forecasty. Surová data ani lokální `.tools/`, `.venv/`, `node_modules/` a `dist/` nepatří do historie zdrojové větve.
+
+Při ztrátě provozního stavu začne kolektor znovu z dostupných zdrojů. Dashboard zůstává použitelný v rozsahu aktuálně získatelných dat, ale ztracené lokálně archivované předpovědi nelze vydávat za obnovenou historii.
+
+## Dokumentace GitHub Actions
+
+Použité akce a nastavení vycházejí z oficiálních návodů [checkout](https://github.com/actions/checkout), [setup-node](https://github.com/actions/setup-node), [setup-python](https://github.com/actions/setup-python), [upload-artifact](https://github.com/actions/upload-artifact), [upload-pages-artifact](https://github.com/actions/upload-pages-artifact) a [deploy-pages](https://github.com/actions/deploy-pages). Před první aktivací po delší době zkontrolujte dostupnost verzí a aktuální podmínky hostingu.
