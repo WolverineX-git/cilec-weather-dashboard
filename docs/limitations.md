@@ -6,15 +6,15 @@ Požadované období 28 dnů není příslibem úplnosti každého poskytovatele
 
 Historické modelové hodnoty Open-Meteo nejsou přímá měření. Veřejné rozhraní MET Norway Locationforecast poskytuje aktuální předpověď a neumožňuje libovolně stáhnout celou historickou řadu této předpovědi; archiv vzniká až od provozu kolektoru. Některé vzdálenější intervaly MET Norway mají řidší krok než hodinu. ALADIN je integrován prostřednictvím Open-Meteo s vlastním třídenním horizontem. Přehled ověřených rozhraní a stanice je v [dokumentaci poskytovatelů](providers.md).
 
-Řídké šestihodinové body se neinterpolují a nedokládají počet hodin pod prahem. Srážky MET Norway se využívají pouze tam, kde existuje hodinový `next_1_hours` úhrn. ČHMÚ poskytuje desetiminutové vstupy, ale společný frontend používá vzorky v přesné UTC hodině.
+Řídké šestihodinové body se neinterpolují a nedokládají počet hodin pod prahem. Srážky MET Norway se využívají pouze tam, kde existuje hodinový `next_1_hours` úhrn. ČHMÚ má desetiminutový detail a nativní agregace; dlouhé přehledy a společné srovnání používají hodinové vzorky.
 
-Denní maximum a minimum z hodinových hodnot mohou minout krátkou skutečnou špičku. Minimum noci a počet hodin mrazu jsou při neúplném pokrytí pouze částečným výsledkem. Konec prognózy může pokrýt den a nepokrýt celou navazující noc. Modelovou teplotu půdy zobrazujeme jen s dostupnou hloubkou a nesrovnáváme odlišné hloubky jako totožnou veličinu.
+Modelová hodinová data i desetiminutová měření mohou minout špičku mezi dostupnými vzorky; ČHMÚ v MVP 1.1 již neztrácí známý desetiminutový extrém výběrem celých hodin. Minimum noci a počet hodin mrazu jsou při neúplném pokrytí pouze částečným výsledkem. Konec prognózy může pokrýt den a nepokrýt celou navazující noc. Modelovou teplotu půdy zobrazujeme jen s dostupnou hloubkou a nesrovnáváme odlišné hloubky jako totožnou veličinu.
 
 ## Porovnání a nejistota
 
 Více předpovědí neznamená stejný počet nezávislých modelů. MET Norway používá pro ČR globální modelové podklady a některé zdroje Open-Meteo mohou používat související modely. Rozpětí se proto neprezentuje jako interval spolehlivosti. Odchylka vůči stanici obsahuje také prostorový rozdíl, ne pouze chybu modelu.
 
-Datový model archivuje původ a časy potřebné pro budoucí hodnocení předstihu 1/3/5/7/10 dnů. Dlouhodobé statistické vyhodnocení nelze získat ihned po prvním spuštění; vyžaduje dostatečný archiv forecastů a časově shodných skutečných měření. Retence MVP je 35 dnů a pro víceleté analýzy bude nutné jiné dlouhodobé úložiště.
+Datový model archivuje původ a časy potřebné pro budoucí hodnocení předstihu 1/3/5/7/10 dnů. Dlouhodobé statistické vyhodnocení nelze získat ihned po prvním spuštění; vyžaduje dostatečný archiv forecastů a časově shodných skutečných měření. Retence MVP 1.1 je konfigurovatelná, nejméně 365 dnů; roční forecasty a referenční měření se drží odděleně od krátkého veřejného okna. Víceleté analýzy vyžadují zálohu a posouzení růstu.
 
 Při dalších sběrech se dříve získané předpovědi pro již minulé okamžiky začnou zobrazovat jako archivované předpovědi. Tato historie vzniká pouze od spuštění kolektoru a zůstává odlišena od měření. Operativní ČHMÚ data mohou mít příznak dosud neověřené kvality a mohou být později opravena; původní příznaky zůstávají u záznamů zachovány.
 

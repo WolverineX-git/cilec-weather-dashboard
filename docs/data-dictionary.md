@@ -7,7 +7,7 @@ Veřejný vstup frontendu je UTF-8 JSON `public/data/dashboard.json`. Před pou�
 | Pole | Význam |
 |---|---|
 | `generated_at` | UTC okamžik vytvoření výsledného JSON; není automaticky časem získání každého zdroje |
-| `schema_version` | Verze veřejného formátu, nyní `1` |
+| `schema_version` | Verze veřejného formátu, nyní `2` |
 | `timezone` | IANA pásmo pro zobrazení a agregace, `Europe/Prague` |
 | `location` | Název obce a veřejné souřadnice modelového bodu; ne adresa parcely |
 | `settings` | Hranice denního a nočního období a teplotní prahy |
@@ -72,14 +72,14 @@ Srážkový záznam reprezentuje interval začínající v `time`. U ČHMÚ vzni
 | `precipitation` | Součet platných nepřekrývajících se hodinových srážkových úhrnů |
 | `soil_temperature`, `soil_depth` | Dostupná agregace teploty půdy a její hloubka |
 | `coverage.expected_hours` | Počet skutečných UTC hodin v místním kalendářním dni |
-| `coverage.temperature_hours` | Počet dostupných hodinových teplot tohoto dne |
+| `coverage.temperature_hours` | Doložené trvání teploty v hodinách; z 10minutových vzorků i zlomkové |
 | `coverage.night_expected_hours` | Počet hodin v nočním intervalu |
-| `coverage.night_hours` | Počet dostupných teplot v nočním intervalu |
-| `coverage.day_expected_hours`, `coverage.day_hours` | Očekávané a doložené hodinové teploty v denním intervalu |
+| `coverage.night_hours` | Doložené trvání teploty noci v hodinách; může být zlomkové |
+| `coverage.day_expected_hours`, `coverage.day_hours` | Očekávané a doložené trvání v denním intervalu, v hodinách |
 | `coverage.precipitation_hours` | Pokrytí platnými hodinovými srážkovými úhrny |
-| `coverage.complete` | Úplnost hodinové teploty kalendářního dne a navazující noci; úplnost srážek se posuzuje samostatně |
+| `coverage.complete` | Úplnost nativní teplotní řady kalendářního dne a navazující noci; úplnost srážek se posuzuje samostatně |
 
-Výchozí prahy jsou 0 °C a +5 °C; porovnání je striktní (`teplota < práh`). Teplota přesně 0 °C se nezapočítá do hodin pod nulou. Chybějící hodina přerušuje prokázanou souvislou řadu mrazu. Denní extrémy vypočtené z hodinových okamžiků nejsou totéž jako extrémy kontinuálního měření maximálním / minimálním teploměrem.
+Výchozí prahy jsou 0 °C a +5 °C; porovnání je striktní (`teplota < práh`). Teplota přesně 0 °C se nezapočítá do hodin pod nulou. Chybějící hodina přerušuje prokázanou souvislou řadu mrazu. Denní extrémy vypočtené z diskrétních nativních vzorků nejsou totéž jako extrémy kontinuálního měření maximálním / minimálním teploměrem.
 
 Denní řádky se vytvářejí odděleně podle dvojice `date` a `kind`. Dnešní měřená část a předpovídaná část se nikdy neslijí do jednoho zdánlivě kompletního měřeného dne.
 
@@ -92,3 +92,27 @@ Klíčem porovnání je zdroj a model, místo / referenční stanice, čas platn
 Při opakovaném sběru přecházejí dříve získané předpovědi s již minulým časem platnosti do typu `archived_forecast` a mohou se zobrazit v historii. Musí přitom platit `acquired_at <= time`: dodatečně získaná hodnota pro minulost se nesmí vydávat za tehdy dostupnou předpověď. Úplné jednotlivé běhy se dále uchovávají v komprimovaném archivu. První spuštění nemá zpětně vytvořenou forecast historii.
 
 MAE je průměr absolutních rozdílů na společných platných okamžicích. Maximální odchylka je maximum těchto absolutních rozdílů. Každé takové vyhodnocení musí uvést počet porovnaných hodnot a nesmí spojovat chybějící záznamy nebo zaměnit modelový odhad za referenční měření.
+
+## Pole kontraktu 2 a MVP 1.1
+
+| Pole | Význam |
+|---|---|
+| `version`, `mode` | Verze aplikace 1.1.0 a výslovný režim `production` / `demo`; stejný režim musí mít všechny zdroje |
+| `sources[].detail_records` | Původní dostupná nativní řada; u ČHMÚ desetiminutová, samostatná od hodinového `records` |
+| `sources[].model_family` | Rodina pro deduplikaci konsenzu; MET a explicitní IFS sdílejí `ecmwf_ifs` |
+| `sources[].processed_at`, `last_checked_at` | Čas zpracování / pokusu, nikoli nová akvizice dat |
+| `sources[].health` | Stav, čerstvost, limity, dostupnost a úplnost zdroje |
+| `health.age_hours`, `acquisition_age_hours` | Věk relevantního vydání/měření a samostatně věk skutečného získání |
+| `health.last_observation_at`, `issued_at`, `latest_valid_at` | Poslední nativní měření, dostupný čas vydání běhu a nejzazší platnost zdrojové řady |
+| `health.state` | `current`, `stale`, `incomplete`, `unavailable`; zachované `status` nadále popisuje úspěch adaptéru |
+| `coverage.temperature_samples`, `day_samples`, `night_samples` | Počty dostupných nativních vzorků, oddělené od trvání v hodinách |
+| `coverage.resolution_minutes` | Nejjemnější dostupný krok daného denního souboru |
+| `sources[].frost_events` | Samostatné souvislé události přes kalendářní hranice |
+| `frost_events[].start`, `end`, `duration_hours` | Vzorkové časové meze a doložená délka; ne interpolované průsečíky |
+| `frost_events[].minimum`, `mean`, `sample_count`, `resolution_minutes` | Popis dostupné teploty a rozlišení události |
+| `frost_events[].kind`, `source_id`, `threshold` | Typ, zdroj a použitý práh |
+| `frost_events[].ongoing`, `status`, `coverage` | Probíhání; stav `completed/ongoing/forecast/unconfirmed`; potvrzení hranic a mezery |
+| `consensus.records[].median`, `minimum`, `maximum`, `spread`, `model_count`, `members` | Odvozená hodinová statistika a původ členů; rozpětí je null při méně než dvou rodinách |
+| `consensus.daily[].metric_ranges`, `metric_counts` | Medián a rozpětí úplných jednotlivých modelových statistik; jiný počet členů pro různé veličiny |
+
+Přesná metodika je v [popisu nativních dat](methodology-data.md) a [konsenzu](consensus.md). Frontendový konsenzus je odvozený pohled; roční archiv zůstává u původních zdrojů. Jeho hourly události nejsou totéž co medián událostí všech modelů.

@@ -24,7 +24,7 @@ flowchart LR
 
 Adaptér rozumí rozhraní konkrétního poskytovatele, jeho jednotkám, časům a původu dat. Normalizace převádí údaje do společného formátu, ale nesjednocuje jejich vědecký význam: měření zůstává měřením, reanalýza modelovým odhadem a předpověď předpovědí.
 
-Agregační vrstva přiřazuje hodinové okamžiky do místních kalendářních dnů a nočních období. Výsledky doprovází počty dostupných a očekávaných hodin. Frontend pouze filtruje, vykresluje a exportuje zpracovaná data; zdrojová data neupravuje.
+Agregační vrstva přiřazuje nativní časové vzorky do místních kalendářních dnů a nočních období. Výsledky doprovází počty dostupných a očekávaných hodin. Frontend pouze filtruje, vykresluje a exportuje zpracovaná data; zdrojová data neupravuje.
 
 ## Uložení a životní cyklus
 
@@ -37,7 +37,7 @@ Agregační vrstva přiřazuje hodinové okamžiky do místních kalendářních
 | Zdrojový kód | větev `main` | Implementace, konfigurace, dokumentace a uzamčené závislosti |
 | Automatizační stav | větev `weather-data` | Jediný snapshot provozních souborů, oddělený od zdrojové historie |
 
-Archiv používá průběžnou 35denní retenci; není dlouhodobým klimatologickým úložištěm. Snapshot větev obsahuje všechny právě uchovávané archivní soubory, ale nemá narůstající historii každého hodinového přepisu. Obnova ztracené větve vyžaduje vlastní zálohu; starší forecast nelze následně spolehlivě zrekonstruovat z aktuálního API.
+MVP 1.1 používá konfigurovatelnou retenci nejméně 365 dnů; předpovědi v data/archive jsou neměnné, referenční měření a reanalýzy se samostatně uchovávají v data/history. Snapshot větev obsahuje všechny právě uchovávané archivní soubory, ale nemá narůstající historii každého hodinového přepisu. Obnova ztracené větve vyžaduje vlastní zálohu; starší forecast nelze následně spolehlivě zrekonstruovat z aktuálního API.
 
 ## Čas, kvalita a porovnání
 
@@ -66,12 +66,36 @@ sequenceDiagram
     C->>A: Nezávislé požadavky s limity a identifikací
     A-->>C: Dostupná skutečná data / chyba zdroje
     C-->>G: Nový JSON a stav jednotlivých zdrojů
-    G->>G: Testy a produkční sestavení
+    G->>G: Produkční kontrola meteorologických dat
     G->>S: Atomicky nahradí snapshot s kontrolou původního SHA
-    G->>B: Připraví statický artefakt
+    G->>B: Ověří frontend a sestaví statický artefakt
     opt ENABLE_PAGES_DEPLOY == true
         G->>P: Nasadí ověřený artefakt
     end
 ```
 
 Výchozí oprávnění workflow jsou pouze pro čtení. Sběr potřebuje zápis obsahu kvůli provozní větvi; nasazovací job získá `pages: write` a `id-token: write` pouze pro explicitně povolené Pages nasazení. Společná concurrency skupina serializuje ruční i plánované běhy. Zdrojová větev se při hodinovém sběru nepřepisuje.
+
+## Rozšíření MVP 1.1
+
+```mermaid
+flowchart LR
+  Raw[ČHMÚ 10min vstupy] --> Native[detail_records: původní dostupné vzorky]
+  Native --> Hourly[records: vzorky v celou UTC hodinu]
+  Native --> Daily[daily: nativní extrémy a doby]
+  Native --> Events[frost_events: události přes půlnoc]
+  Hourly --> Comparison[Hodinové srovnání zdrojů]
+  Native --> ReferenceArchive[data/history: reference 365 dnů]
+  Forecast[Úplný forecast poskytovatele] --> Immutable[data/archive: neměnný a deduplikovaný]
+  Forecast --> Window[Omezené veřejné okno]
+  Window --> Health[Čerstvost, dostupnost a úplnost]
+  Health --> Consensus[Jedinečné modelové rodiny a medián]
+  Daily --> UI[Sedmidenní přehled a grafy]
+  Events --> UI
+  Consensus --> UI
+  UI --> HTML[Samostatný offline snímek]
+```
+
+Backend vytváří verzi datového kontraktu 2 a zůstává v Pythonu. Odvozený konsenzus se počítá v čistých JS funkcích; původní zdroje se tím nepřepisují. Změny denních hranic v relaci používají stejnou metodiku jako Python, což kontrolují testy skutečných dat. Čerstvost používá původní časy, nikoli nově vytvořený souhrnný soubor.
+
+Demo má vlastní fyzický soubor a režim, nikoli další zdroj uvnitř produkčního datasetu. Produkční guard je bariérou před uložením a publikací. Validovaný meteorologický stav se ukládá před frontendovým buildem, aby chyba buildu neztratila nové archivní snímky; deploy má stále závislost na úspěšném buildu. Konkrétní kontrola je v [review workflow](workflow-review.md). Růst a kompromisy Gitu popisuje [retenční analýza](retention.md).

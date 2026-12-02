@@ -36,3 +36,15 @@ Denní tabulka obsahuje zdroj, typ a úplnost údajů. Export CSV zachovává p�
 ## Použití při plánování stavby
 
 Hranice 0 °C a +5 °C jsou orientační ukazatele. Dashboard nevydává závazné pokyny pro betonování, zakládání ani zemní práce. Teplota vzduchu nebo modelová teplota půdy nenahrazuje měření podloží, směsi či konstrukce na konkrétní stavbě. Posouzení pracovního postupu náleží příslušnému odborníkovi.
+
+## Nové přehledy v MVP 1.1
+
+Sedmidenní panel je mezi souhrnem a hlavním denním grafem. Jeho předpověď lze přepnout na konsenzus nebo konkrétní model. Všechny řádky používají stejnou teplotní stupnici s nastavenými referenčními prahy. U konsenzu se uvádějí počty úplných modelů pro den/noc; příliš krátký horizont nebo neúplné období nevytváří nuly. Kliknutí na den přepne hlavní detail včetně následující noci.
+
+Konsenzus je nevažovaný medián jedinečných modelových rodin. MET a IFS se nepočítají dvakrát. Denní a noční extrémy jsou mediány úplných modelových extrémů, zatímco spojnicová křivka je hodinový medián. U mrazivých událostí konsenzu proto sledujete události této křivky, nikoli medián délek všech modelů. Při jediném modelu se nepotvrzuje rozpětí.
+
+Část **Souvislé mrazivé události** používá stejné časové okno jako spojnicový graf; rozsah 28 dnů odhalí i starší události. Zobrazuje začátek, vzorkový konec, celkovou délku, minimum, průměr, typ, zdroj a nepotvrzené hranice. Půlnoc událost nedělí. Přepínač nad grafem vypne barevné značky událostí, noční podbarvení zůstává. Detail dne u ČHMÚ obsahuje desetiminutové hodnoty; dlouhé grafy používají hodinový přehled.
+
+Na mobilu jsou další čtyři souhrnné karty sbalené pod **Další souhrnné údaje** a nahoře je posuvná navigace na sedmidenní panel, grafy, mráz a data. Široký denní graf i tabulka mají vlastní horizontální posouvání.
+
+Demonstrační režim je výslovná adresa `?demo=1` a oddělený HTML soubor s příponou `-demo`. Označení **Demonstrační režim – fiktivní meteorologická data** musí být viditelné i ve výtisku a CSV. Skutečná data se při výpadku nikdy nenahrazují demonstrací. Offline přehled zůstává ukotvený k času snímku a sám se neaktualizuje.

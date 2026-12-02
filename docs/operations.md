@@ -12,7 +12,7 @@ Workflow `Weather data and dashboard` je připraven pro cron `17 * * * *` a ruč
 
 Sběr se provádí na výchozí větvi a trvalý adresář `data/` se obnoví z větve `weather-data`. Po úspěšných kontrolách workflow nahrazuje její jediný snapshot commit se zachováním všech aktuálně uchovávaných souborů. `--force-with-lease` chrání před přepsáním neočekávané změny větve. Běžné zdrojové commity na `main` se nezapisují.
 
-Po sběru se vždy ověřuje Python test suite, frontend a produkční sestavení. Dashboard artifact lze stáhnout z běhu workflow i při vypnutém Pages deploy. Automatické zveřejnění je možné teprve při `ENABLE_PAGES_DEPLOY=true` a zapnutých GitHub Pages s nasazováním z Actions.
+Python test suite běží před sběrem. Po sběru produkční guard odmítá demonstraci a úplný výpadek; validovaný meteorologický stav se uloží před kontrolou a buildem frontendu, takže chyba buildu neztratí nové forecasty. Dashboard artifact lze stáhnout z běhu workflow i při vypnutém Pages deploy. Automatické zveřejnění je možné teprve při `ENABLE_PAGES_DEPLOY=true` a zapnutých GitHub Pages s nasazováním z Actions.
 
 ## Diagnostika
 
@@ -33,7 +33,7 @@ Zachované poslední dobré údaje nejsou důkazem čerstvosti. Při diagnostice
 
 ## Retence a záloha
 
-Zálohujte větev `weather-data` nebo provozní adresář `data/`, pokud chcete uchovat starší běhy předpovědí nad rámec 35denní retence. Samotné aktuální API neumí obecně dodat předchozí forecasty. Surová data ani lokální `.tools/`, `.venv/`, `node_modules/` a `dist/` nepatří do historie zdrojové větve.
+Zálohujte větev `weather-data` nebo provozní adresář `data/`, pokud chcete uchovat starší běhy předpovědí nad rámec nejméně 365denní retence. Samotné aktuální API neumí obecně dodat předchozí forecasty. Surová data ani lokální `.tools/`, `.venv/`, `node_modules/` a `dist/` nepatří do historie zdrojové větve.
 
 Při ztrátě provozního stavu začne kolektor znovu z dostupných zdrojů. Dashboard zůstává použitelný v rozsahu aktuálně získatelných dat, ale ztracené lokálně archivované předpovědi nelze vydávat za obnovenou historii.
 

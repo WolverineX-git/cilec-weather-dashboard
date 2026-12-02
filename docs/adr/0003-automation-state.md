@@ -1,6 +1,6 @@
 # ADR 0003: Trvalý stav automatizace na samostatné datové větvi
 
-Stav: připraveno; aktivace až po budoucím propojení s GitHubem.
+Stav: připraveno; aktivace až po budoucím propojení s GitHubem. Retenci a pořadí validací pro MVP 1.1 doplňují ADR 0004 a 0005.
 
 ## Kontext
 
@@ -8,7 +8,7 @@ GitHub Actions runner je dočasný. Bez trvalého stavu by se ztratily dříve z
 
 ## Rozhodnutí
 
-Adresář `data/` se ukládá do samostatné větve `weather-data`. Větev obsahuje jediný aktuální root snapshot commit, který se nahrazuje s `--force-with-lease`. Komprimované forecast soubory uvnitř snapshotu zachovávají jednotlivé běhy po dobu retence 35 dnů. Zdrojová větev `main` se při sběru nemění.
+Adresář `data/` se ukládá do samostatné větve `weather-data`. Větev obsahuje jediný aktuální root snapshot commit, který se nahrazuje s `--force-with-lease`. Komprimované forecast soubory uvnitř snapshotu zachovávají jednotlivé běhy po dobu konfigurované retence, od MVP 1.1 nejméně 365 dnů. Zdrojová větev `main` se při sběru nemění.
 
 Cron běží v 17. minutě každé hodiny a podporuje ruční spuštění. Jedna concurrency skupina serializuje všechny běhy. Workflow sestavuje web a uchovává build artifact; vlastní nasazení na Pages vyžaduje `ENABLE_PAGES_DEPLOY=true`.
 
