@@ -103,9 +103,12 @@ const contextPlugin = {
       }
     }
     if (['daily-chart', 'hourly-chart', 'history-chart', 'forecast-chart'].includes(chart.canvas.id)) {
-      for (const [value, color] of [[settings.frost_threshold, '#7b9db6'], [settings.cold_threshold, '#b6a170']] as [number, string][]) {
+      const thresholds = [...new Set([settings.frost_threshold,settings.cold_threshold,0])];
+      for (const value of thresholds) {
+        const zero = value === 0;
+        const color = zero ? css('--text') : value === settings.frost_threshold ? '#7b9db6' : '#b6a170';
         const y = scales.y.getPixelForValue(value);
-        ctx.strokeStyle = color; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+        ctx.strokeStyle = color; ctx.setLineDash(zero ? [] : [4, 4]); ctx.lineWidth = zero ? 2.5 : 1; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
         if (y > top + 15 && y < bottom) { ctx.fillStyle = color; ctx.font = '12px system-ui'; ctx.textAlign = 'right'; ctx.fillText(`${fmt(value)} °C`, right - 4, y - 4); }
       }
     }
