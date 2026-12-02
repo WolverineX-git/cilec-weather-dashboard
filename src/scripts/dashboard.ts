@@ -1,4 +1,5 @@
 import Chart from 'chart.js/auto';
+import { dailyTemperatureBounds } from './chart-bounds.mjs';
 import {forecastOptions,normalizeFilters,mainRows} from './filters.mjs';
 import { buildModelAverage } from './average.mjs';
 import zoomPlugin from 'chartjs-plugin-zoom';
@@ -126,6 +127,7 @@ function makeChart(id: string, config: any) {
 }
 function renderDaily() {
   const dates = displayDates(), ds = dates.map(dayFor), opts = chartOptions();
+  Object.assign(opts.scales.y, dailyTemperatureBounds(ds, provider === 'average' && $<HTMLInputElement>('show-range').checked));
   opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index]); };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => { const i = items[0].dataIndex; const d = ds[i]; return `${dateLabel(dates[i], true)} · ${kindName(d?.kind || (dates[i] < today ? 'observation' : 'forecast'))}${d && !d.coverage.complete ? ' · Neúplné období' : ''}`; };
   opts.plugins.tooltip.callbacks.afterBody = (items: any[]) => { const d = ds[items[0].dataIndex]; return d ? `${allSources().find(s => s.id === d.sourceId)?.name}\nDen: ${d.coverage.temperature_hours}/${d.coverage.expected_hours} h · noc: ${d.coverage.night_hours}/${d.coverage.night_expected_hours} h` : 'Data nejsou dostupná'; };
