@@ -12,4 +12,6 @@ data/raw/
 *.log
 .DS_Store
 .qa/
+.aws/
+.codex/
 
