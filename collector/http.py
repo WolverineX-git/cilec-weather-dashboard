@@ -12,7 +12,7 @@ from email.utils import parsedate_to_datetime
 from .aggregate import iso, parse_time
 from .storage import read_json, write_json
 
-USER_AGENT = os.environ.get("WEATHER_USER_AGENT", "cilec-weather-dashboard/0.1 (local open-source weather monitoring in Cilec, Czechia)")
+USER_AGENT = os.environ.get("WEATHER_USER_AGENT", "cilec-weather-dashboard/1.1 (local open-source weather monitoring in Cilec, Czechia)")
 
 def fetch_json(url, cache, ttl_seconds=3600, now=None):
     now = now or datetime.now(timezone.utc)
