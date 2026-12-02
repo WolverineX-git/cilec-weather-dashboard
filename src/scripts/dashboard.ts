@@ -1,4 +1,6 @@
 import Chart from 'chart.js/auto';
+import {forecastOptions,normalizeFilters,mainRows} from './filters.mjs';
+import { buildModelAverage } from './average.mjs';
 import zoomPlugin from 'chartjs-plugin-zoom';
 import { HOUR, DAY, localParts, localMidnight, addDays, datesFrom, kindName, present, aggregate, comparableErrors, csv, frostEvents } from './weather.mjs';
 import { buildConsensus, datasetMode, sourceHealth, sevenDayOverview } from './consensus.mjs';
@@ -22,23 +24,25 @@ const dateLabel = (d: string, weekday = false) => new Intl.DateTimeFormat('cs-CZ
 const timeLabel = (d: string | number) => new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Prague' }).format(new Date(d));
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const names: { [key: string]: string } = { day_max: 'Denní maximum', day_min: 'Denní minimum', night_min: 'Noční minimum', mean: 'Průměr', frost_hours: 'Hodiny pod hranicí mrazu', cold_hours: 'Hodiny pod hranicí chladu', longest_frost_hours: 'Nejdelší souvislý mráz', precipitation: 'Srážky', soil_temperature: 'Teplota půdy' };
-let data: Dashboard, today: string, settings: Settings, consensus: Source;
+let data: Dashboard, today: string, settings: Settings, consensus: Source, average: Source;
 let mode: 'production' | 'demo' = 'production';
-let weekProvider = 'consensus';
-let period = 'all', provider = 'reference', range = 7, selectedDay: string | null = null, allRows = false;
+let weekProvider = 'average';
+let period = 'all', provider = 'average', range = 7, selectedDay: string | null = null, allRows = false;
 const visibleSources = new Set<string>();
 const charts = new Map<string, Chart>();
 const embeddedWeather = document.getElementById('embedded-weather');
 const isSnapshot = embeddedWeather !== null;
 const anchorNow = () => (isSnapshot || mode === 'demo') && data ? Date.parse(data.generated_at) : Date.now();
-const allSources = () => [...data.sources, consensus].filter(Boolean);
-const selectedForecast = () => provider === 'consensus' ? consensus : forecastBase();
+const allSources = () => [...data.sources, consensus, average].filter(Boolean);
+const selectedForecast = () => provider === 'average' ? average : provider === 'consensus' ? consensus : forecastBase();
 const health = (s: Source) => sourceHealth(s, anchorNow(), settings.freshness_hours || {});
 const healthLabel = (s: Source) => ({current:'Aktuální',stale:'Zastaralá',incomplete:'Neúplná',unavailable:'Nedostupná'}[health(s).state as string] || 'Neznámý stav');
 const fineRecords = (s: Source) => s.detail_records?.length ? s.detail_records : s.records;
 const completeHours = (available: number | undefined, expected: number | undefined) => typeof available === 'number' && typeof expected === 'number' && Math.abs(available - expected) < .001;
-const reference = () => data.sources.find(s => s.id === 'chmi') || data.sources.find(s => s.records.some(r => r.kind === 'observation'));
-const forecastBase = () => data.sources.find(s => s.id === provider && s.records.some(r => r.kind === 'forecast')) || data.sources.find(s => s.id === 'openmeteo' && s.records.length) || data.sources.find(s => s.records.some(r => r.kind === 'forecast'));
+let historyId='era5';
+const reference = () => data.sources.find(s => s.id === historyId);
+const measuredReference = () => data.sources.find(s=>s.id==='chmi');
+const forecastBase = () => data.sources.find(s => s.id === provider);
 const isForecast = (s: Source) => s.records.some(r => r.kind === 'forecast');
 const allDates = () => datesFrom(addDays(today, -14), 28);
 const displayDates = () => allDates().filter((d: string) => period === 'all' || (period === 'history' ? d < today : d >= today));
@@ -48,11 +52,11 @@ const getDay = (s: Source | undefined, date: string) => {
   return undefined;
 };
 const dayFor = (date: string): Daily | undefined => {
-  const s = ['reference','consensus'].includes(provider) ? (date < today ? reference() : selectedForecast()) : data.sources.find(s => s.id === provider);
+  const s = date < today ? reference() : selectedForecast();
   const d = getDay(s, date); return d ? { ...d, sourceId: s!.id } : undefined;
 };
-const shownSources = () => allSources().filter(s => visibleSources.has(s.id) && (['reference','consensus'].includes(provider) || s.id === provider));
-const rows = () => allSources().filter(s => provider === 'reference' ? s.id !== 'consensus' : s.id === provider || provider === 'consensus' && s.id === reference()?.id).flatMap(s => s.daily.filter(d => displayDates().includes(d.date)).map(d => ({ ...d, sourceId: s.id }))).sort((a, b) => a.date.localeCompare(b.date) || a.sourceId.localeCompare(b.sourceId));
+const shownSources = () => allSources().filter(s => s.id===reference()?.id || s.id===selectedForecast()?.id || visibleSources.has(s.id));
+const rows = () => mainRows(data.sources,average,{provider},displayDates(),historyId) as Daily[];
 const metricValue = (d: Daily | undefined, key: string) => {
   if (!d || (key === 'precipitation' && d.coverage.precipitation_hours !== d.coverage.expected_hours)) return null;
   return (d as unknown as { [key: string]: number | null })[key] ?? null;
@@ -61,6 +65,11 @@ const metricValue = (d: Daily | undefined, key: string) => {
 // Draw unambiguous night shading and the historical/forecast boundary in UTC coordinates.
 const contextPlugin = {
   id: 'weatherContext',
+  afterDatasetsDraw(chart:Chart){
+    if(chart.canvas.id!=='daily-chart'||provider!=='average'||!$<HTMLInputElement>('show-range').checked)return;
+    const ctx=chart.ctx;ctx.save();ctx.strokeStyle='#496871';ctx.lineWidth=1.3;
+    displayDates().forEach((date:string,i:number)=>{if(date<today)return;const d=average.daily.find(d=>d.date===date);['day_max','day_min','night_min'].forEach((metric,j)=>{const r=d?.metric_ranges?.[metric];if(!r||r.count<2||r.minimum===null||r.maximum===null)return;const bar=chart.getDatasetMeta(j).data[i];if(!bar)return;const x=bar.x,a=chart.scales.y.getPixelForValue(r.minimum),b=chart.scales.y.getPixelForValue(r.maximum);ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-3,a);ctx.lineTo(x+3,a);ctx.moveTo(x-3,b);ctx.lineTo(x+3,b);ctx.stroke();});});ctx.restore();
+  },
   beforeDraw(chart: Chart) {
     const { ctx, chartArea, scales } = chart; if (!chartArea || !data) return;
     const { left, right, top, bottom } = chartArea;
@@ -138,18 +147,18 @@ function renderHourly() {
   const sources = shownSources();
   const slots = new Map(consensus.records.map(r => [Date.parse(r.time), r]));
   const envelopeTimes = []; for (let t = Math.floor(start / HOUR) * HOUR; t <= end; t += HOUR) envelopeTimes.push(t);
-  if (['reference','consensus'].includes(provider) && visibleSources.has('consensus')) {
+  if ($<HTMLInputElement>('show-range').checked) {
     datasets.push({ label: 'Minimum jedinečných modelů', data: envelopeTimes.map(x => ({ x, y: (slots.get(x)?.model_count || 0) >= 2 ? slots.get(x)!.minimum : null })), borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(115,145,151,.10)', fill: false, spanGaps: false });
     datasets.push({ label: 'Maximum jedinečných modelů', data: envelopeTimes.map(x => ({ x, y: (slots.get(x)?.model_count || 0) >= 2 ? slots.get(x)!.maximum : null })), borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(115,145,151,.15)', fill: '-1', spanGaps: false });
   }
   for (const s of sources) {
-    const records = selectedDay ? fineRecords(s) : s.records;
+    const records = (selectedDay ? fineRecords(s) : s.records).filter(r=>s.records.some(p=>p.kind==='observation'||p.kind==='reanalysis') ? r.kind!=='forecast' && Date.parse(r.time)<=anchorNow() : r.kind==='forecast' && Date.parse(r.time)>=Math.floor(anchorNow()/HOUR)*HOUR);
     const step = selectedDay && s.detail_records?.length ? Math.min(...s.detail_records.map(r => r.interval_hours).filter(v => v > 0 && v <= 1)) * HOUR : HOUR;
     for (const kind of [...new Set(records.map(r => r.kind))]) {
       const map = new Map(records.filter(r => r.kind === kind).map(r => [Date.parse(r.time), r.temperature]));
       const points = [];
       for (let t = Math.floor(start / step) * step; t <= end; t += step) points.push({ x: Math.round(t), y: map.get(Math.round(t)) ?? null });
-      datasets.push({ label: `${s.name}${s.id === 'consensus' ? ' · hodinový medián' : ''} · ${kindName(kind)}${health(s).stale ? ' · zastaralá' : ''}`, data: points, borderColor: s.color, backgroundColor: s.color, borderWidth: s.id === 'consensus' ? 3 : kind === 'observation' ? 2.5 : 1.6, borderDash: kind === 'observation' || s.id === 'consensus' ? [] : kind === 'reanalysis' ? [2, 3] : [6, 3], pointRadius: s.id === 'met' ? 1.6 : 0, pointHitRadius: 8, spanGaps: false, tension: 0 });
+      datasets.push({ label: `${s.name}${s.id === 'consensus' ? ' · hodinový medián' : ''} · ${kindName(kind)}${health(s).stale ? ' · zastaralá' : ''}`, data: points, borderColor: s.color, backgroundColor: s.color, borderWidth: s.id === 'consensus' ? 3 : kind === 'observation' ? 2.5 : 1.6, borderDash: kind === 'observation' ? [] : kind === 'reanalysis' ? [2, 3] : [6, 3], pointRadius: s.id === 'met' ? 1.6 : 0, pointHitRadius: 8, spanGaps: false, tension: 0 });
     }
   }
   makeChart('hourly-chart', { type: 'line', data: { datasets }, options: opts });
@@ -187,7 +196,7 @@ function renderTable() {
   $('more-rows').hidden = rs.length <= 24; $('more-rows').textContent = allRows ? 'Zobrazit méně' : 'Zobrazit všechny řádky';
 }
 function renderSummary() {
-  const obs = reference(), last = [...(obs ? fineRecords(obs) : [])].filter(r => present(r.temperature) && Date.parse(r.time) <= anchorNow()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  const obs = measuredReference(), last = [...(obs ? fineRecords(obs) : [])].filter(r => present(r.temperature) && Date.parse(r.time) <= anchorNow()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
   const candidate = selectedForecast();
   const f = candidate && health(candidate).available && !health(candidate).stale ? candidate : undefined;
   const future = f?.records.filter(r => r.kind === 'forecast' && Date.parse(r.time) >= anchorNow() && localParts(r.time).date < addDays(today, 7)) || [];
@@ -219,10 +228,12 @@ function rebuildDerived() {
   for (const source of data.sources) source.frost_events = frostEvents(fineRecords(source), settings.frost_threshold, source.id, anchorNow());
   // The JS helper builds metric fields dynamically; its public shape is covered by parity tests.
   consensus = buildConsensus(data.sources, settings, anchorNow()) as unknown as Source;
+  average = buildModelAverage(data.sources,settings,anchorNow()) as unknown as Source;
+  average.frost_events = frostEvents(average.records,settings.frost_threshold,'average',anchorNow());
   consensus.frost_events = frostEvents(consensus.records, settings.frost_threshold, 'consensus', anchorNow());
 }
 function renderWeek() {
-  const source = weekProvider === 'consensus' ? consensus : data.sources.find(s => s.id === weekProvider);
+  const source = selectedForecast();
   const days = sevenDayOverview(source, today, settings);
   const values = days.flatMap((row: any) => [row.day?.day_max,row.day?.day_min,row.day?.night_min,...['day_max','day_min','night_min'].flatMap(key=>{const r=row.day?.metric_ranges?.[key];return r?[r.minimum,r.maximum]:[]})]).filter(present) as number[];
   const lower = Math.floor(Math.min(-5,settings.frost_threshold-2,...values) / 5) * 5;
@@ -238,13 +249,13 @@ function renderWeek() {
     const rangeValid = present(rangeLow) && present(rangeHigh);
     const valuesAvailable = present(low) && present(high);
     const modelCounts = d?.metric_counts ? `Den ${d.metric_counts.day_max || 0} / noc ${d.metric_counts.night_min || 0} modelů` : d ? `${fmt(d.coverage.temperature_hours)}/${fmt(d.coverage.expected_hours)} h dne · ${fmt(d.coverage.night_hours)}/${fmt(d.coverage.night_expected_hours)} h noci` : 'Data nejsou dostupná';
-    const quality = `${stale ? 'ZASTARALÁ DATA · ' : ''}${d && !d.coverage.complete ? 'Neúplné období · ' : ''}${modelCounts}`;
+    const quality = `${stale ? 'ZASTARALÁ DATA · ' : ''}${d?.model_count===1?'Pouze jeden model · ':''}${d && !d.coverage.complete ? 'Neúplné období · ' : ''}${modelCounts}`;
     return `<button type="button" class="week-row" data-day="${row.date}" aria-label="Detail ${esc(dateLabel(row.date,true))}"><span class="week-date"><strong>${esc(new Intl.DateTimeFormat('cs-CZ',{weekday:'short',timeZone:'Europe/Prague'}).format(new Date(`${row.date}T12:00Z`)))}</strong><small>${esc(dateLabel(row.date))}</small></span><span class="week-temps"><span><small>Den ↑</small><b>${fmt(d?.day_max,'°')}</b></span><span><small>Den ↓</small><b>${fmt(d?.day_min,'°')}</b></span><span><small>Noc ↓</small><b>${fmt(d?.night_min,'°')}</b></span></span><span class="week-scale" role="img" aria-label="Teplotní rozsah ${fmt(low,' °C')} až ${fmt(high,' °C')}; společná stupnice ${lower} až ${upper} °C">${rangeValid ? `<i class="model-range" style="left:${position(rangeLow!)}%;width:${Math.max(0,position(rangeHigh!)-position(rangeLow!))}%" title="Rozpětí modelových extrémů"></i>` : ''}${valuesAvailable ? `<i class="range-fill" style="left:${position(low!)}%;width:${Math.max(0,position(high!)-position(low!))}%"></i>` : ''}<i class="scale-tick" style="left:${position(settings.frost_threshold)}%"><small>${fmt(settings.frost_threshold)}°</small></i><i class="scale-tick" style="left:${position(settings.cold_threshold)}%"><small>${fmt(settings.cold_threshold)}°</small></i></span><span class="week-metric week-frost"><small>Pod ${fmt(settings.frost_threshold)}°</small><b>${duration(d?.frost_hours)}</b></span><span class="week-metric week-cold"><small>Pod ${fmt(settings.cold_threshold)}°</small><b>${duration(d?.cold_hours)}</b></span><span class="week-metric week-duration" title="Délka celé souvislé události zasahující tento den${source?.id === 'consensus' ? '; z hodinového mediánu' : ''}"><small>Událost mrazu</small><b>${duration(row.longest_event_hours)}</b></span><span class="week-metric week-precip"><small>Srážky</small><b>${fmt(d ? metricValue(d,'precipitation') : null,' mm')}</b></span><span class="week-quality ${stale || d && !d.coverage.complete ? 'quality-warning' : ''}">${esc(quality)}${source?.id === 'consensus' ? ' · mrazivé události z hodinového mediánu' : ''}</span></button>`;
   }).join('');
 }
 function renderFrostEvents() {
   const kind = $<HTMLSelectElement>('frost-kind').value;
-  const sources = provider === 'consensus' ? [reference(),consensus].filter(Boolean) as Source[] : provider === 'reference' ? data.sources : data.sources.filter(s=>s.id===provider);
+  const sources = [reference(),selectedForecast()].filter((s):s is Source=>Boolean(s));
   const [start,end] = hourlyBounds();
   const events = sources.flatMap(source=>(source.frost_events || []).filter(event=>(kind==='all'||event.kind===kind) && Date.parse(event.start)<end && Date.parse(event.end)>start).map(event=>({source,event}))).sort((a,b)=>Date.parse(a.event.start)-Date.parse(b.event.start));
   $('frost-event-list').innerHTML = events.length ? events.map(({source,event})=>`<article class="frost-event"><span><strong>${esc(timeLabel(event.start))} – ${esc(timeLabel(event.end))}</strong><small>${esc(source.name)} · ${kindName(event.kind)}${source.id==='consensus'?' · hodinový medián':''}</small></span><span class="frost-duration">${duration(event.duration_hours)}</span><span>Minimum ${fmt(event.minimum,' °C')} · průměr ${fmt(event.mean,' °C')}<small class="${event.coverage.complete?'':'quality-warning'}">${event.ongoing?'Probíhající mráz · ':event.kind==='forecast'?'Předpovídaná událost · ':''}${event.coverage.complete?'Kontinuita doložena':'Hranice nebo kontinuita nepotvrzené'} · krok ${fmt(event.resolution_minutes)} min${health(source).stale?' · ZASTARALÁ DATA':''}</small></span></article>`).join('') : '<p class="panel-note">V tomto výběru nejsou doložené mrazivé události. Chybějící nebo neúplná data nevylučují mráz.</p>';
@@ -254,18 +265,21 @@ function renderSources() {
   $('source-details').innerHTML = data.sources.map(s => `<article class="source-detail"><h3><span class="swatch" style="--swatch:${esc(s.color)}"></span> ${esc(s.name)}</h3><div>${esc(s.model)}</div><span class="source-health ${health(s).state==='current'?'':'quality-warning'}">${healthLabel(s)} · stáří dat ${fmt(health(s).age_hours,' h')} / limit ${fmt(health(s).max_age_hours,' h')}</span><div>Úspěšně získáno: ${s.last_success ? esc(timeLabel(s.last_success)) : 'nedostupné'}</div>${s.health?.last_observation_at ? `<div>Poslední měření: ${esc(timeLabel(s.health.last_observation_at))}</div>`:''}${s.station ? `<div>Stanice ${esc(s.station.name)} · ${fmt(s.station.distance_km)} km · ${s.station.elevation} m n. m.</div>` : ''}<div>${esc(s.native_resolution || '')}</div>${s.error ? `<p class="source-error">${esc(s.error)}</p>` : ''}${s.warnings?.map(w => `<p>${esc(w)}</p>`).join('') || ''}<p>${esc(s.attribution)}</p><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Dokumentace zdroje</a></article>`).join('');
 }
 function renderAll() {
+  try{localStorage.setItem('cilec-filters',JSON.stringify({provider,period,range,showRange:$<HTMLInputElement>('show-range').checked,extra:[...visibleSources]}));}catch{}
+  $<HTMLSelectElement>('provider').disabled=period==='history';
+  $('main-provenance').textContent=`Historie: ${reference()?.name || 'nedostupná'}; ${historyId==='era5'?'modelová reanalýza pro bod Čilce se zpožděním':'skutečné měření stanice Poděbrady'}. Předpověď: ${selectedForecast()?.name || 'nedostupná'}. Úsečky ukazují rozpětí modelových extrémů, nikoli nejistotu průměru.`;
   $('day-label').textContent = `${settings.day_start}–${settings.night_start} h`;
   $('night-label').textContent = `${settings.night_start}–${settings.day_start} h`;
   $('frost-column').textContent = `Pod ${fmt(settings.frost_threshold, ' °C')}`;
   $('cold-column').textContent = `Pod ${fmt(settings.cold_threshold, ' °C')}`;
   $<HTMLSelectElement>('extra-metric').querySelector<HTMLOptionElement>('option[value="frost_hours"]')!.textContent = `Počet hodin pod ${fmt(settings.frost_threshold, ' °C')}`;
   $<HTMLSelectElement>('extra-metric').querySelector<HTMLOptionElement>('option[value="cold_hours"]')!.textContent = `Počet hodin pod ${fmt(settings.cold_threshold, ' °C')}`;
-  $('print-method').textContent = `${mode==='demo'?'Demonstrační režim – fiktivní meteorologická data. ':''}Metodika: den ${settings.day_start}:00–${settings.night_start}:00; noc ${settings.night_start}:00–${settings.day_start}:00 následujícího dne patří datu začátku noci. Hranice ${settings.frost_threshold} °C a ${settings.cold_threshold} °C jsou orientační. ČHMÚ: extrémy a trvání z 10minutových měření, hodinové vzorky jen pro srovnání. Události mrazu pokračují přes půlnoc; mezery nepotvrzují kontinuitu. Konsenzus: medián úplných modelových extrémů; mrazivé události a křivka z hodinového mediánu. Modelové rodiny se nezapočítávají vícekrát. Neúplný úhrn srážek se nezobrazuje. Rozpětí není interval spolehlivosti. Europe/Prague. Zpracováno ${timeLabel(data.generated_at)}. Získání a platnost každého zdroje jsou uvedeny u zdrojů.`;
+  $('print-method').textContent = `${mode==='demo'?'Demonstrační režim – fiktivní meteorologická data. ':''}Metodika: den ${settings.day_start}:00–${settings.night_start}:00; noc ${settings.night_start}:00–${settings.day_start}:00 následujícího dne patří datu začátku noci. Hranice ${settings.frost_threshold} °C a ${settings.cold_threshold} °C jsou orientační. ČHMÚ: extrémy a trvání z 10minutových měření, hodinové vzorky jen pro srovnání. Události mrazu pokračují přes půlnoc; mezery nepotvrzují kontinuitu. Průměr: denní agregace z hodinové aritmetické průměrné křivky jedinečných modelů. Medián a rozpětí jednotlivých modelových extrémů jsou samostatná analytika. Modelové rodiny se nezapočítávají vícekrát. Neúplný úhrn srážek se nezobrazuje. Rozpětí není interval spolehlivosti. Europe/Prague. Zpracováno ${timeLabel(data.generated_at)}. Získání a platnost každého zdroje jsou uvedeny u zdrojů.`;
   renderSummary(); renderWeek(); renderDaily(); renderHourly(); renderFrostEvents(); renderComparisons(); renderExtra(); renderTable(); renderSources();
 }
 function openDay(date: string) { if (!date) return; selectedDay = date; $<HTMLInputElement>('selected-day').value = date; renderHourly(); renderFrostEvents(); $('hodinovy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function buttonState(id: string, key: string, value: string) { $(id).querySelectorAll<HTMLButtonElement>('button').forEach(b => { const active = b.dataset[key] === value; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); }); }
-function reset() { period = 'all'; provider = 'reference'; weekProvider = 'consensus'; range = 7; selectedDay = null; $<HTMLSelectElement>('provider').value = 'reference'; $<HTMLSelectElement>('week-provider').value = 'consensus'; $<HTMLInputElement>('selected-day').value = today; buttonState('period-control', 'period', period); buttonState('range-control', 'range', '7'); visibleSources.clear(); allSources().forEach(s => visibleSources.add(s.id)); $('source-toggles').querySelectorAll<HTMLInputElement>('input').forEach(i => i.checked = true); renderAll(); }
+function reset() { period = 'all'; provider = 'average'; $<HTMLInputElement>('show-range').checked=true; weekProvider = 'average'; range = 7; selectedDay = null; $<HTMLSelectElement>('provider').value = 'average'; $<HTMLSelectElement>('week-provider').value = 'average'; $<HTMLInputElement>('selected-day').value = today; buttonState('period-control', 'period', period); buttonState('range-control', 'range', '7'); visibleSources.clear(); $('source-toggles').querySelectorAll<HTMLInputElement>('input').forEach(i=>i.checked=false); $('source-toggles').querySelectorAll<HTMLInputElement>('input').forEach(i => i.checked = false); renderAll(); }
 
 async function init() {
   try {
@@ -297,21 +311,27 @@ async function init() {
       $('updated-at').textContent = snapshotDate;
     } else if (age > 2) { $('freshness').hidden = false; $('freshness').textContent = `Data byla zpracována před ${fmt(age)} hodinami. Zobrazen je poslední dostupný stav. Pro aktualizaci spusťte kolektor; lokální dashboard sám sběr nespouští.`; }
     if (data.sources.some(s => s.records.length)) {
-      const ref = reference(); const latest = ref ? fineRecords(ref).filter(r => present(r.temperature)).at(-1) : undefined;
+      const ref = measuredReference(); const latest = ref ? fineRecords(ref).filter(r => present(r.temperature)).at(-1) : undefined;
       if (latest && anchorNow() - Date.parse(latest.time) > 3 * HOUR) { $('freshness').hidden = false; $('freshness').textContent += ` Poslední měření ČHMÚ pochází z ${timeLabel(latest.time)}; aktuální hodnota může chybět.`; }
     }
+    $('history-source').addEventListener('change',event=>{historyId=(event.target as HTMLSelectElement).value;renderAll();});
     const select = $<HTMLSelectElement>('provider'), weekSelect = $<HTMLSelectElement>('week-provider');
-    for (const s of allSources()) { const option = new Option(s.name + (s.records.length ? '' : ' · nedostupné'), s.id); select.add(option); visibleSources.add(s.id); if(s.id!=='consensus' && isForecast(s)) weekSelect.add(new Option(s.name,s.id)); }
-    $('source-toggles').innerHTML = allSources().map(s => `<label class="source-toggle" style="--source-color:${esc(s.color)}"><input type="checkbox" value="${esc(s.id)}" checked aria-label="Zobrazit ${esc(s.name)}"/>${esc(s.name)}</label>`).join('');
-    $('source-toggles').addEventListener('change', event => { const input = event.target as HTMLInputElement; input.checked ? visibleSources.add(input.value) : visibleSources.delete(input.value); renderHourly(); });
+    select.innerHTML='';weekSelect.innerHTML='';
+    for(const [id,label] of forecastOptions){select.add(new Option(label,id));weekSelect.add(new Option(label,id));}
+    try{const saved=normalizeFilters(JSON.parse(localStorage.getItem('cilec-filters')||'{}'));provider=saved.provider;period=saved.period;range=saved.range;$<HTMLInputElement>('show-range').checked=saved.showRange;saved.extra.forEach((id:string)=>visibleSources.add(id));}catch{}
+    select.value=provider;weekProvider=provider;weekSelect.value=provider;buttonState('period-control','period',period);
+    buttonState('range-control','range',String(range));
+    $('source-toggles').innerHTML = allSources().filter(s=>isForecast(s)||s.id==='chmi').map(s=>`<label class="source-toggle" style="--source-color:${esc(s.color)}"><input type="checkbox" value="${esc(s.id)}" ${visibleSources.has(s.id)?'checked':''}/>${esc(s.name)}</label>`).join('');
+    $('source-toggles').addEventListener('change', event => { const input = event.target as HTMLInputElement; input.checked ? visibleSources.add(input.value) : visibleSources.delete(input.value); renderAll(); });
     select.addEventListener('change', () => { provider = select.value; const selected=allSources().find(s=>s.id===provider); if (selected && isForecast(selected)) {weekProvider=provider;weekSelect.value=provider;} selectedDay = null; renderAll(); });
     weekSelect.addEventListener('change', () => { weekProvider=weekSelect.value; provider=weekProvider; select.value=provider; selectedDay=null; renderAll(); });
     $('week-overview').addEventListener('click', event=>{const day=(event.target as HTMLElement).closest<HTMLElement>('[data-day]')?.dataset.day;if(day){provider=weekProvider;select.value=provider;renderDaily();openDay(day);renderFrostEvents();}});
     $('show-frost').addEventListener('change',renderHourly);
+    $('show-range').addEventListener('change',renderAll);
     $('frost-kind').addEventListener('change',renderFrostEvents);
     $('summary-toggle').addEventListener('click',()=>{const expanded=$('summary').classList.toggle('expanded');$('summary-toggle').setAttribute('aria-expanded',String(expanded));$('summary-toggle').textContent=expanded?'Sbalit další údaje':'Další souhrnné údaje';});
     $('period-control').addEventListener('click', event => { const value = (event.target as HTMLElement).closest('button')?.dataset.period; if (!value) return; period = value; selectedDay = null; buttonState('period-control', 'period', value); renderAll(); });
-    $('range-control').addEventListener('click', event => { const value = (event.target as HTMLElement).closest('button')?.dataset.range; if (!value) return; range = Number(value); selectedDay = null; buttonState('range-control', 'range', value); renderHourly(); renderFrostEvents(); });
+    $('range-control').addEventListener('click', event => { const value = (event.target as HTMLElement).closest('button')?.dataset.range; if (!value) return; range = Number(value); selectedDay = null; buttonState('range-control', 'range', value); renderAll(); });
     $<HTMLInputElement>('selected-day').value = today;
     $('open-day').addEventListener('click', () => openDay($<HTMLInputElement>('selected-day').value));
     $('reset').addEventListener('click', reset); $('reset-zoom').addEventListener('click', () => charts.get('hourly-chart')?.resetZoom());
