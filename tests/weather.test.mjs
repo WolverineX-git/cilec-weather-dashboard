@@ -25,7 +25,7 @@ test('CSV preserves original acquisition of archived forecasts and hides incompl
 test('visitor aggregates match independent Python aggregates for every real source and coverage field', () => {
   const artifact = JSON.parse(readFileSync(new URL('../public/data/dashboard.json', import.meta.url), 'utf8'));
   for (const source of artifact.sources) {
-    const computed = aggregate(source.records, artifact.settings);
+    const computed = aggregate(source.detail_records?.length ? source.detail_records : source.records, artifact.settings);
     for (const expected of source.daily) {
       const actual = computed.find(d => d.date === expected.date && d.kind === expected.kind);
       assert.ok(actual, `${source.id} ${expected.date} ${expected.kind}`);
