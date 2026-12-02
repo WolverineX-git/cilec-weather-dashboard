@@ -27,7 +27,17 @@ Otevřete <http://127.0.0.1:4321/>. Proces vývojového serveru musí zůstat sp
 
 Dashboard načítá poslední zpracovaný soubor `public/data/dashboard.json`. Nový sběr spusťte znovu příkazem `python -m collector` s odpovídajícím interpreterem. Lokální vývojový server sám sběr meteorologických dat neplánuje. Po budoucím připojení ke GitHubu jej zajišťuje připravený hodinový workflow.
 
-## Ověření a produkční sestavení
+## Samostatný HTML soubor pro sdílení
+
+```powershell
+npm.cmd run export:html
+```
+
+V kořeni projektu vznikne `cilec-weather-dashboard.html` (přibližně 745 kB). Tento jediný soubor lze poslat e-mailem nebo jinak předat a otevřít dvojklikem v běžném prohlížeči bez serveru a instalace. Obsahuje JavaScript grafů, styly, ikonu i poslední uložená meteorologická data; nepotřebuje připojení k internetu. Odkazy na dokumentaci poskytovatelů se otevírají pouze na vyžádání.
+
+Sdílená verze je označený snímek: souhrny a časová osa jsou ukotveny k `generated_at`, takže se při pozdějším otevření neposouvají podle hodin příjemce. Data se v ní automaticky neobnovují. Chcete-li aktuálnější snímek, spusťte nejprve kolektor a potom znovu export. Offline soubor používá dostupná systémová písma. Vygenerovaný HTML soubor se neukládá do Git historie; zdrojový exportní postup ano.
+
+## Kontroly a build
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s collector/tests -v

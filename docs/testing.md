@@ -23,6 +23,8 @@ JavaScript test navíc porovnal agregace všech skutečných zdrojů s nezávisl
 
 ## Omezení vizuálního ověření
 
+Dodatečně byl vytvořen samostatný offline HTML export. Prošlo všech 11 JavaScript testů (včetně bezpečného vložení JSON, zabalení všech assetů a zachování původu dat), 29 Python testů a Astro check bez chyb. Export byl úspěšně sestaven. Kontrola výsledného souboru porovnává vložená data s produkčním JSON a syntakticky ověřuje vložený JavaScript; nenahrazuje vizuální QA v prohlížeči.
+
 Kontrolu skutečně vykresleného dashboardu v desktopovém a mobilním rozlišení se nepodařilo dokončit. Dostupná automatizace Windows nedokázala spolehlivě zjistit URL prohlížeče, a proto tuto kontrolu nelze označit za úspěšnou. Automatické výpočtové testy ani úspěšné sestavení nenahrazují kontrolu vzhledu, ovládání grafů a náhledu tisku.
 
 Před případným online zveřejněním zbývá na lokální URL ručně ověřit:

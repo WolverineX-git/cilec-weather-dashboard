@@ -22,7 +22,9 @@ let data: Dashboard, today: string, settings: Settings;
 let period = 'all', provider = 'reference', range = 7, selectedDay: string | null = null, allRows = false;
 const visibleSources = new Set<string>();
 const charts = new Map<string, Chart>();
-const anchorNow = () => Date.now();
+const embeddedWeather = document.getElementById('embedded-weather');
+const isSnapshot = embeddedWeather !== null;
+const anchorNow = () => isSnapshot && data ? Date.parse(data.generated_at) : Date.now();
 const reference = () => data.sources.find(s => s.id === 'chmi') || data.sources.find(s => s.records.some(r => r.kind === 'observation'));
 const forecastBase = () => data.sources.find(s => s.id === provider && s.records.some(r => r.kind === 'forecast')) || data.sources.find(s => s.id === 'openmeteo' && s.records.length) || data.sources.find(s => s.records.some(r => r.kind === 'forecast'));
 const isForecast = (s: Source) => s.records.some(r => r.kind === 'forecast');
@@ -59,7 +61,7 @@ const contextPlugin = {
       }
       const now = x.getPixelForValue(anchorNow());
       ctx.strokeStyle = '#73958d'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(now, top); ctx.lineTo(now, bottom); ctx.stroke();
-      if (now >= left && now < right - 35) { ctx.fillStyle = css('--muted'); ctx.font = '12px system-ui'; ctx.fillText('Nyní', now + 5, top + 14); }
+      if (now >= left && now < right - 35) { ctx.fillStyle = css('--muted'); ctx.font = '12px system-ui'; ctx.fillText(isSnapshot ? 'Stav dat' : 'Nyní', now + 5, top + 14); }
     }
     if (chart.canvas.id === 'daily-chart') {
       const dates = displayDates(), i = dates.indexOf(today);
@@ -93,7 +95,7 @@ function renderDaily() {
   opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index]); };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => { const i = items[0].dataIndex; const d = ds[i]; return `${dateLabel(dates[i], true)} · ${kindName(d?.kind || (dates[i] < today ? 'observation' : 'forecast'))}${d && !d.coverage.complete ? ' · Neúplné období' : ''}`; };
   opts.plugins.tooltip.callbacks.afterBody = (items: any[]) => { const d = ds[items[0].dataIndex]; return d ? `${data.sources.find(s => s.id === d.sourceId)?.name}\nDen: ${d.coverage.temperature_hours}/${d.coverage.expected_hours} h · noc: ${d.coverage.night_hours}/${d.coverage.night_expected_hours} h` : 'Data nejsou dostupná'; };
-  makeChart('daily-chart', { type: 'bar', data: { labels: dates.map((d: string, i: number) => `${d === today ? 'Dnes' : dateLabel(d)}${ds[i] && !ds[i]!.coverage.complete ? '*' : ''}`), datasets: [['day_max', '#d76647'], ['day_min', '#dfa347'], ['night_min', '#4e82bd']].map(([key, color]) => ({ label: names[key], data: ds.map(d => metricValue(d, key)), backgroundColor: dates.map((d: string) => color + (d >= today ? '9e' : 'e8')), borderColor: color, borderWidth: 0, borderRadius: 2, categoryPercentage: .72, barPercentage: .88 })) }, options: opts });
+  makeChart('daily-chart', { type: 'bar', data: { labels: dates.map((d: string, i: number) => `${d === today && !isSnapshot ? 'Dnes' : dateLabel(d)}${ds[i] && !ds[i]!.coverage.complete ? '*' : ''}`), datasets: [['day_max', '#d76647'], ['day_min', '#dfa347'], ['night_min', '#4e82bd']].map(([key, color]) => ({ label: names[key], data: ds.map(d => metricValue(d, key)), backgroundColor: dates.map((d: string) => color + (d >= today ? '9e' : 'e8')), borderColor: color, borderWidth: 0, borderRadius: 2, categoryPercentage: .72, barPercentage: .88 })) }, options: opts });
   $('date-range').textContent = `${dateLabel(dates[0])} – ${dateLabel(dates.at(-1)!)} ${today.slice(0, 4)}`;
 }
 function hourlyBounds() {
@@ -161,29 +163,29 @@ function renderTable() {
   $('more-rows').hidden = rs.length <= 24; $('more-rows').textContent = allRows ? 'Zobrazit méně' : 'Zobrazit všechny řádky';
 }
 function renderSummary() {
-  const obs = reference(), last = [...(obs?.records || [])].filter(r => present(r.temperature) && Date.parse(r.time) <= Date.now()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
-  const f = forecastBase(), future = f?.records.filter(r => r.kind === 'forecast' && Date.parse(r.time) >= Date.now() && localParts(r.time).date < addDays(today, 7)) || [];
+  const obs = reference(), last = [...(obs?.records || [])].filter(r => present(r.temperature) && Date.parse(r.time) <= anchorNow()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  const f = forecastBase(), future = f?.records.filter(r => r.kind === 'forecast' && Date.parse(r.time) >= anchorNow() && localParts(r.time).date < addDays(today, 7)) || [];
   const nights = f?.daily.filter(d => d.kind === 'forecast' && d.date >= today && d.date < addDays(today, 7) && present(d.night_min)) || [];
   const min7 = future.filter(r => present(r.temperature)).map(r => r.temperature!);
   const hourlyFuture = future.filter(r => r.interval_hours === 1 && present(r.temperature));
   const frost = hourlyFuture.filter(r => r.temperature! < settings.frost_threshold).length;
   const freezingNights = nights.filter(d => present(d.night_min) && d.night_min! < settings.frost_threshold).length;
   const upcoming = getDay(f, today), night = upcoming?.night_min;
-  const currentHour = Math.floor(Date.now() / HOUR) * HOUR;
+  const currentHour = Math.floor(anchorNow() / HOUR) * HOUR;
   const modelTemps = data.sources.filter(isForecast).map(s => s.records.find(r => Date.parse(r.time) === currentHour && r.kind === 'forecast')?.temperature).filter((t): t is number => present(t));
   const spread = modelTemps.length >= 2 ? Math.max(...modelTemps) - Math.min(...modelTemps) : null;
   const fName = esc(f?.name || 'Předpověď nedostupná');
   const cards = [
     ['Naměřená teplota', fmt(last?.temperature), '°C', `${esc(obs?.name || 'ČHMÚ')}<br>${last ? esc(timeLabel(last.time)) : 'Měření není dostupné'}`, '⌁', ''],
-    ['Dnešní noční minimum', fmt(night), '°C', `${fName}<br>${upcoming?.coverage.night_hours === upcoming?.coverage.night_expected_hours ? 'Celá noc' : 'Neúplná noc'} · ${settings.night_start}–${settings.day_start} h`, '☾', 'cold'],
+    [isSnapshot ? `Noční minimum ${dateLabel(today)}` : 'Dnešní noční minimum', fmt(night), '°C', `${fName}<br>${upcoming?.coverage.night_hours === upcoming?.coverage.night_expected_hours ? 'Celá noc' : 'Neúplná noc'} · ${settings.night_start}–${settings.day_start} h`, '☾', 'cold'],
     ['Nejnižší teplota za 7 dnů', min7.length ? fmt(Math.min(...min7)) : '—', '°C', `${fName}<br>Minimum dostupných hodin`, '↓', 'cold'],
     ['Mrazivé noci za 7 dnů', nights.length ? String(freezingNights) : '—', 'nocí', `${fName}<br>Z ${nights.length} nocí · ${nights.filter(d => d.coverage.night_hours === d.coverage.night_expected_hours).length} úplných`, '❄', 'alert'],
     ['Hodiny mrazu za 7 dnů', hourlyFuture.length ? fmt(frost) : '—', 'h', `${fName}<br>Z ${hourlyFuture.length} dostupných hodin pod ${fmt(settings.frost_threshold, ' °C')}`, '◷', 'alert'],
-    ['Rozpětí aktuálních modelů', fmt(spread), '°C', `${modelTemps.length} dostupných modelů<br>${esc(timeLabel(currentHour))}`, '≋', ''],
+    [isSnapshot ? 'Rozpětí modelů v době dat' : 'Rozpětí aktuálních modelů', fmt(spread), '°C', `${modelTemps.length} dostupných modelů<br>${esc(timeLabel(currentHour))}`, '≋', ''],
   ];
   $('summary').innerHTML = cards.map(([label, value, unit, detail, mark, cls]) => `<article class="stat-card ${cls}"><span class="stat-mark" aria-hidden="true">${mark}</span><div class="stat-label">${label}</div><div class="stat-value">${value}<span class="stat-unit">${unit}</span></div><div class="stat-detail">${detail}</div></article>`).join('');
   $('frost-notice').hidden = freezingNights === 0;
-  $('frost-title').textContent = `Výhled obsahuje ${freezingNights} nocí pod ${fmt(settings.frost_threshold, ' °C')} během příštích sedmi dnů.`;
+  $('frost-title').textContent = `Výhled obsahuje ${freezingNights} nocí pod ${fmt(settings.frost_threshold, ' °C')} během sedmi dnů ${isSnapshot ? 'od data snímku' : 'od dnešního dne'}.`;
 }
 function renderSources() {
   $('source-status').innerHTML = data.sources.map(s => `<span class="source-pill" title="${esc(s.last_success ? `Získáno ${timeLabel(s.last_success)}` : s.error)}"><i class="status-dot ${s.status === 'ok' ? '' : s.records.length ? 'warning' : 'error'}"></i>${esc(s.name)}</span>`).join('');
@@ -205,18 +207,29 @@ function reset() { period = 'all'; provider = 'reference'; range = 7; selectedDa
 
 async function init() {
   try {
-    const response = await fetch(`${$('prehled').dataset.base}data/dashboard.json`, { cache: 'no-cache' });
-    if (!response.ok) throw new Error(`Soubor dat není dostupný (HTTP ${response.status}).`);
-    data = await response.json();
+    if (embeddedWeather) {
+      data = JSON.parse(embeddedWeather.textContent || '{}');
+    } else {
+      const response = await fetch(`${$('prehled').dataset.base}data/dashboard.json`, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(`Soubor dat není dostupný (HTTP ${response.status}).`);
+      data = await response.json();
+    }
     if (!data.sources?.length) throw new Error('Zatím nejsou uložená meteorologická data. Spusťte kolektor podle README.');
-    settings = { ...data.settings }; today = localParts(Date.now()).date;
+    settings = { ...data.settings }; today = localParts(anchorNow()).date;
     $('updated-at').textContent = `${timeLabel(data.generated_at)} · Europe/Prague`;
     $('print-timestamp').textContent = `Zpracováno ${timeLabel(data.generated_at)} · Europe/Prague`;
     const age = (Date.now() - Date.parse(data.generated_at)) / HOUR;
-    if (age > 2) { $('freshness').hidden = false; $('freshness').textContent = `Data byla zpracována před ${fmt(age)} hodinami. Zobrazen je poslední dostupný stav. Pro aktualizaci spusťte kolektor; lokální dashboard sám sběr nespouští.`; }
+    if (isSnapshot) {
+      const snapshotDate = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Prague' }).format(new Date(data.generated_at));
+      $('freshness').hidden = false;
+      $('freshness').textContent = `Sdílený snímek · Data zpracována ${snapshotDate} (Europe/Prague). Grafy a souhrny se vztahují k tomuto okamžiku. Soubor funguje offline a automaticky se neaktualizuje.`;
+      const label = document.querySelector('.local-label');
+      if (label) label.innerHTML = 'SDÍLENÝ SNÍMEK <span>HTML</span>';
+      $('updated-at').textContent = snapshotDate;
+    } else if (age > 2) { $('freshness').hidden = false; $('freshness').textContent = `Data byla zpracována před ${fmt(age)} hodinami. Zobrazen je poslední dostupný stav. Pro aktualizaci spusťte kolektor; lokální dashboard sám sběr nespouští.`; }
     if (data.sources.some(s => s.records.length)) {
       const latest = reference()?.records.filter(r => present(r.temperature)).at(-1);
-      if (latest && Date.now() - Date.parse(latest.time) > 3 * HOUR) { $('freshness').hidden = false; $('freshness').textContent += ` Poslední měření ČHMÚ pochází z ${timeLabel(latest.time)}; aktuální hodnota může chybět.`; }
+      if (latest && anchorNow() - Date.parse(latest.time) > 3 * HOUR) { $('freshness').hidden = false; $('freshness').textContent += ` Poslední měření ČHMÚ pochází z ${timeLabel(latest.time)}; aktuální hodnota může chybět.`; }
     }
     const select = $<HTMLSelectElement>('provider');
     for (const s of data.sources) { const option = new Option(s.name + (s.records.length ? '' : ' · nedostupné'), s.id); select.add(option); visibleSources.add(s.id); }
@@ -238,7 +251,7 @@ async function init() {
     $('day-start').addEventListener('input', () => $<HTMLInputElement>('night-start').setCustomValidity(''));
     renderSources(); renderAll();
     // Refresh a precomputed static artifact; collection remains in Python/Actions.
-    setInterval(async () => { try { const r = await fetch(`${$('prehled').dataset.base}data/dashboard.json`, { cache: 'no-cache' }); if (r.ok) { const next = await r.json(); if (next.generated_at !== data.generated_at) window.location.reload(); } } catch { /* retain visible snapshot */ } }, 5 * 60 * 1000);
+    if (!isSnapshot) setInterval(async () => { try { const r = await fetch(`${$('prehled').dataset.base}data/dashboard.json`, { cache: 'no-cache' }); if (r.ok) { const next = await r.json(); if (next.generated_at !== data.generated_at) window.location.reload(); } } catch { /* retain visible snapshot */ } }, 5 * 60 * 1000);
   } catch (error) { $('load-error').hidden = false; $('load-error').textContent = `Dashboard nemohl načíst data: ${(error as Error).message}`; $('updated-at').textContent = 'Data nejsou dostupná'; }
 }
 $('theme-toggle').addEventListener('click', () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; try { localStorage.setItem('cilec-theme', theme); } catch { /* private storage */ } if (data) renderAll(); });
