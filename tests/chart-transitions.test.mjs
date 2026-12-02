@@ -16,3 +16,18 @@ test('hourly reanalysis can hand over to the first actual ten-minute observation
  const measured={...source('chmi',[[1,-3],[1+1/6,-4]]),step:hour/6};
  assert.equal(sourceTransitions([source('era5',[[0,2]]),measured],x=>x<hour?'era5':'chmi').length,1);
 });
+test('recent last measurement connects to first forecast despite collection lag',()=>{
+ const measured={...source('chmi',[[0,-4],[1,-4.2]]),kind:'observation'};
+ const forecast={...source('average',[[3,-4.8],[4,-5.1]]),kind:'forecast'};
+ const edges=sourceTransitions([measured,forecast],x=>x<3*hour?'chmi':'average');
+ assert.equal(edges.length,1);
+ assert.deepEqual(edges[0].map(p=>[p.x,p.y]),[[hour,-4.2],[3*hour,-4.8]]);
+ // The connection adds no invented samples and does not change either series.
+ assert.equal(measured.points.length,2);assert.equal(forecast.points.length,2);
+});
+test('stale measurements and gaps within a measured series remain disconnected',()=>{
+ const measured={...source('chmi',[[0,-4],[1,-4.2]]),kind:'observation'};
+ const forecast={...source('average',[[5,-4.8]]),kind:'forecast'};
+ assert.equal(sourceTransitions([measured,forecast],x=>x<5*hour?'chmi':'average').length,0);
+ assert.equal(sourceTransitions([source('chmi',[[0,-4],[3,-5]])],()=> 'chmi').length,0);
+});
