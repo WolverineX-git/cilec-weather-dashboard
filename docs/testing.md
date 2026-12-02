@@ -56,3 +56,7 @@ Browserové ověření zjistilo **nedostupný browser access host**. Chrome s d�
 Neprovedeny zůstávají screenshoty vykreslených grafů, kliknutí mezi sedmidenním panelem a detailem, zoom/pan, stažení CSV kliknutím, konzole a vizuální náhled tisku. Kontrola typů, HTTP a čistých výpočtů tyto výsledky nenahrazuje.
 
 Ruční review má ověřit sedm řádků a společnou stupnici, přepínání konsenzu/modelu, desetiminutový detail, vypnutí mrazivých značek při zachování nočního podbarvení, soulad prahů a exportu, sbalený mobilní souhrn, vlastní posouvání grafu/tabulky a úplný výtisk s metodikou a režimem. Před nasazením zůstává tato kontrola otevřená.
+
+## Dodatečné B03/C05
+
+Prošlo 37 JS testů a 51 Python testů, Astro check bez chyb. Přidán průměr odlišný od mediánu, deduplikace, prázdné předpovědi, validace/serializace filtrů a invariant historických exportních řádků. Vizuální ověření zůstává v rozsahu výše popsaného omezení; není tvrzeno, že proběhlo. Nové exporty vznikají ze stejného zdrojového dashboardu jako lokální aplikace.

@@ -125,3 +125,7 @@ Workflow používá vestavěný `GITHUB_TOKEN`; žádný osobní token ani meteo
 - [Architektonická rozhodnutí](docs/adr/0001-static-architecture.md)
 
 Teploty 0 °C a +5 °C jsou orientační ukazatele. Měření vzduchu ani modelová teplota půdy nenahrazují měření skutečné teploty podloží, betonové směsi či konstrukce na staveništi.
+
+## Dodatečné B03/C05
+
+Výchozí hlavní předpověď je nyní aritmetický průměr, historie ERA5 pro bod Čilce zůstává nezávislá na modelu. Metodika, omezení lokálních dat a předání: [B03/C05](docs/b03-c05-final.md). Předchozí preferenci denního mediánu v hlavním pohledu nahrazuje [ADR 0007](docs/adr/0007-simple-filters-and-average.md); medián zůstává v analytice.
