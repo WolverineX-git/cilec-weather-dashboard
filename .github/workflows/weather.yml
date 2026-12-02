@@ -19,10 +19,13 @@ concurrency:
 
 jobs:
   collect-and-build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      WEATHER_USER_AGENT: ${{ vars.WEATHER_USER_AGENT || format('cilec-weather-dashboard/1.1 ({0}/{1})', github.server_url, github.repository) }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -50,6 +53,10 @@ jobs:
           if git ls-remote --exit-code --heads origin weather-data >/dev/null 2>&1; then
             git fetch --no-tags --depth=1 origin weather-data
             state_sha="$(git rev-parse FETCH_HEAD)"
+            repo_root="$(git rev-parse --show-toplevel)"
+            state_dir="$repo_root/data"
+            test "$(realpath -m "$state_dir")" = "$repo_root/data"
+            rm -rf -- "$state_dir"
             git archive "$state_sha" data | tar -xf -
             echo "WEATHER_STATE_SHA=$state_sha" >> "$GITHUB_ENV"
           else
@@ -62,6 +69,25 @@ jobs:
 
       - name: Collect and aggregate available sources
         run: python -m collector
+
+      - name: Reject demonstration data and complete provider outage
+        run: node scripts/validate-production.mjs public/data/dashboard.json
+
+      - name: Save validated weather state before frontend build
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/weather-state-index"
+          git read-tree --empty
+          git add --force -- data
+          state_tree="$(git write-tree)"
+          if [ -n "$WEATHER_STATE_SHA" ] && git diff --quiet "$WEATHER_STATE_SHA^{tree}" "$state_tree"; then
+            echo 'Weather state is unchanged.'
+          else
+            state_commit="$(printf 'Weather state snapshot %s\n' "$(date -u +%FT%TZ)" | git commit-tree "$state_tree")"
+            git push --force-with-lease="refs/heads/weather-data:$WEATHER_STATE_SHA" origin "$state_commit:refs/heads/weather-data"
+          fi
 
       - name: Validate frontend
         run: |
@@ -83,28 +109,17 @@ jobs:
           PAGES_SITE_URL: ${{ vars.SITE_URL }}
           PAGES_BASE_PATH: ${{ vars.BASE_PATH }}
 
-      - name: Save persistent weather state
-        shell: bash
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          export GIT_INDEX_FILE="$RUNNER_TEMP/weather-state-index"
-          git read-tree --empty
-          git add --force -- data
-          state_tree="$(git write-tree)"
-          if [ -n "$WEATHER_STATE_SHA" ] && git diff --quiet "$WEATHER_STATE_SHA^{tree}" "$state_tree"; then
-            echo 'Weather state is unchanged.'
-          else
-            state_commit="$(printf 'Weather state snapshot %s\n' "$(date -u +%FT%TZ)" | git commit-tree "$state_tree")"
-            git push --force-with-lease="refs/heads/weather-data:$WEATHER_STATE_SHA" origin "$state_commit:refs/heads/weather-data"
-          fi
+      - name: Prepare production artifact without demonstration fixtures
+        run: node scripts/validate-production.mjs dist/data/dashboard.json --prepare-dist
 
       - name: Upload dashboard for review
+        if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v7
         with:
           name: dashboard
           path: dist/
           retention-days: 7
+          if-no-files-found: error
 
       - name: Prepare Pages artifact when deployment is enabled
         if: vars.ENABLE_PAGES_DEPLOY == 'true'
@@ -135,7 +150,7 @@ jobs:
           PY
 
   deploy:
-    if: vars.ENABLE_PAGES_DEPLOY == 'true'
+    if: vars.ENABLE_PAGES_DEPLOY == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: collect-and-build
     runs-on: ubuntu-latest
     timeout-minutes: 10

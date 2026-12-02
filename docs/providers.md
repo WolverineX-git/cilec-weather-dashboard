@@ -1,6 +1,6 @@
 # Meteorologické zdroje a jejich omezení
 
-Ověřeno 2. prosince 2026 proti oficiálním dokumentacím a živým rozhraním. Dostupnost se může měnit; skutečný čas získání a stav každého zdroje jsou součástí `public/data/dashboard.json`. Dashboard používá veřejný bod obce Čilec přibližně **50.2194° N, 14.9816° E, 196 m n. m.**, nikoli parcelu. Výšku obce uvádí [Regionální informační servis](https://www.risy.cz/cs/vyhledavace/uzemi/599671-cilec.print).
+Ověřeno znovu pro MVP 1.1 **2. prosince 2026** proti oficiálním dokumentacím a živým rozhraním ČHMÚ. Dostupnost se může měnit; skutečný čas získání a stav každého zdroje jsou součástí `public/data/dashboard.json`. Dashboard používá veřejný bod obce Čilec přibližně **50.2194° N, 14.9816° E, 196 m n. m.**, nikoli parcelu. Výšku obce uvádí [Regionální informační servis](https://www.risy.cz/cs/vyhledavace/uzemi/599671-cilec.print). Doplňková stanice a kontrola vzorků jsou popsány v [analýze stanic](stations.md).
 
 ## Volba referenční stanice ČHMÚ
 
@@ -28,7 +28,9 @@ Oficiální rozhraní je souborový JSON katalog, bez API klíče a bez scraping
 - [Nedávná hodinová data](https://opendata.chmi.cz/meteorology/climate/recent/data/1hour/): hodinové srážkové úhrny.
 - [Dlouhodobý archiv](https://opendata.chmi.cz/meteorology/climate/historical/data/): další historická data pro případné rozšíření.
 
-Ověřený vzor: `10m-0-203-0-11617-20261201.json`. Obálka obsahuje `data.data.header` a `data.data.values`; řádek má stanici, prvek, UTC čas, hodnotu, příznak a kvalitu. V Poděbradech je vzdušná teplota `T` ve výšce 2 m v **10m souboru**, nikoli v 1h souboru. `T05` je skutečné měření půdy v hloubce 5 cm. `SRA1H` je hodinový úhrn srážek; MVP odvozuje hodinový úhrn ze šesti úplných `SRA10M` intervalů a přiřazuje jej hodině začátku intervalu. Historické hodinové teploty dashboardu jsou vzorky v celou UTC hodinu, nikoli oficiální absolutní extrémy ze všech desetiminutových vzorků. Krátký mráz mezi hodinami se proto může ztratit.
+Ověřený vzor: `10m-0-203-0-11617-20261201.json`. Obálka obsahuje `data.data.header` a `data.data.values`; řádek má stanici, prvek, UTC čas, hodnotu, příznak a kvalitu. V Poděbradech je vzdušná teplota `T` ve výšce 2 m v **10m souboru**, nikoli v 1h souboru. `T05` je skutečné měření půdy v hloubce 5 cm. `SRA1H` je hodinový úhrn srážek; MVP odvozuje hodinový úhrn ze šesti úplných `SRA10M` intervalů a přiřazuje jej hodině začátku intervalu.
+
+MVP 1.1 zachovává všechny dostupné desetiminutové hodnoty jako `detail_records`. Denní extrémy, délky mrazu a čas pod hranicemi vycházejí z tohoto nejjemnějšího dostupného rozlišení. Samostatné `records` v celou UTC hodinu slouží pro metodicky srovnatelné porovnání s modely; nezastupují původní naměřené extrémy. Detail dne může vykreslit desetiminutovou řadu. Ani desetiminutová série nedokládá přesný okamžik překročení hranice mezi dvěma vzorky.
 
 [Číselník kvality meta4](https://opendata.chmi.cz/meteorology/climate/now/metadata/meta4-20261202.json) rozlišuje `0` kvalitní, `1` podezřelou, `2` nekvalitní, `3` odhadnutou, `4` chybějící a `5` hodnotu s neznámou kvalitou. Nejnovější operativní měření často mají kód `5`; jeho přijetí je výslovně označeno jako neověřená kvalita. Podezřelé, nekvalitní, odhadnuté a chybějící hodnoty se nepovažují za kvalitní přímé měření. Příznak `Z` u srážek znamená měření záložním srážkoměrem, nikoli automaticky chybějící hodnotu.
 
@@ -69,3 +71,27 @@ Open-Meteo některé řidší kroky interpoluje na hodinový výstup. Takové ho
 [Bezplatné Open-Meteo API](https://open-meteo.com/en/terms) je určeno pro nekomerční užití. [Ceník](https://open-meteo.com/en/pricing) uvádí limity 600 volání/min, 5 000/h, 10 000/den a 300 000/měsíc. Sběr pro jeden bod v hodinovém intervalu je hluboko pod těmito limity; vícemodelové a rozsáhlé dotazy se však mohou účtovat jako více volání. Místní MVP slouží k prototypování a uživatelské kontrole. **Nulové náklady Open-Meteo nelze slíbit při komerčním provozu pro stavební firmu či investiční podnikání.** Před takovým nasazením je třeba zvolit vhodný tarif, nebo přímé zdroje ČHMÚ/MET/DWD/NOAA/ECMWF a implementovat jejich formáty. Žádné předplatné se automaticky nezřizuje.
 
 Přímá měření ČHMÚ a MET Norway nemají pro popsaný objem poplatek za API; archivace, automatizace a hosting mají vlastní limity. Konečný stav jednotlivých adaptérů a případné chyby jsou vždy uvedeny v JSON a na dashboardu, nikoli nahrazeny smyšlenými hodnotami.
+
+## Kontrola licencí a redistribuce pro MVP 1.1
+
+Datum kontroly: **2. 12. 2026**. Producent dat, konkrétní model a rozhraní nejsou totéž. Veřejné zobrazení na Pages, offline HTML, CSV i soukromý archiv musejí zachovat původ, licenci a informace o úpravách.
+
+| Data / původní producent | API použité v MVP | Užití a archivace dat | Povinné uvedení původu |
+|---|---|---|---|
+| Měření ČHMÚ | Otevřený souborový katalog ČHMÚ | Bezplatná otevřená data, CC BY 4.0; kopírování, veřejné zobrazení a odvozené agregace s atribucí. | ČHMÚ, odkaz na zdroj a CC BY 4.0, popis výběru a agregace. |
+| ALADIN / ČHMÚ | Open-Meteo CHMI API | Datová licence CC BY 4.0; bezplatnost přímých otevřených dat ČHMÚ neodstraňuje nekomerční omezení zprostředkujícího API. | ČHMÚ ALADIN a Open-Meteo, zdroj, licence, úpravy. |
+| MET Norway / modelové podklady ECMWF | Locationforecast 2.0 | [CC BY 4.0 / NLOD 2.0](https://docs.api.met.no/doc/License), včetně dalšího šíření a archivace s atribucí; bez SLA. | MET Norway, odkaz a licence; služba nesmí působit jako oficiální Yr. |
+| ERA5 / Copernicus C3S, ECMWF | Open-Meteo Archive API | [Licence Copernicus](https://xds.ecmwf.int/licences/licence-to-use-copernicus-products) umožňuje bezplatné užití, redistribuci a adaptace; nadále platí podmínky API Open-Meteo. | Copernicus Climate Change Service / ECMWF a Open-Meteo; uvést odvození a že EK/ECMWF neodpovídají za použití. |
+| IFS / ECMWF | Open-Meteo ECMWF API | [ECMWF Open Data](https://www.ecmwf.int/en/forecasts/datasets/open-data) uvádí CC BY 4.0 a komerční redistribuci s atribucí; přístupové služby mohou mít vlastní cenu. | ECMWF a Open-Meteo, licence a změny. |
+| ICON / DWD | Open-Meteo DWD API | [DWD pravidla otevřených geodat](https://www.naturgefahrenportal.de/en/copyright) uvádějí CC BY 4.0; [Open-Meteo](https://open-meteo.com/en/licence) uvádí původ DWD. API omezení zůstává samostatné. | Deutscher Wetterdienst a Open-Meteo, licence a provedené agregace. |
+| GFS / NOAA NCEP | Open-Meteo GFS API | [NOAA/NWS](https://www.weather.gov/disclaimer) umožňuje zákonné užití vlastních dat bez poplatku; nesmí vznikat dojem oficiálního schválení. Zprostředkovaný výstup a API se řídí Open-Meteo podmínkami. | NOAA/NCEP GFS a Open-Meteo; upravené výsledky nevydávat za oficiální produkt NOAA. |
+
+U ERA5 se zohledňuje [oficiální způsob citování](https://confluence.ecmwf.int/pages/viewpage.action?pageId=235634513). Při veřejném nasazení má být atribuce viditelná u přehledu a v exportu, nejen ve zdrojovém kódu. Modelové křivky mohou sdílet rodinu ECMWF; jejich licence ani odlišný distributor z nich nedělají nezávislé modely.
+
+### Podmínky přístupu a otevřená rizika
+
+1. **Open-Meteo:** potvrzeno nekomerční omezení bezplatného API a limity 600/min, 5 000/h, 10 000/den, 300 000/měsíc. Přibližně pět bodových dotazů za hodinu je malý objem, ale neuděluje oprávnění ke komerčnímu použití. Placená služba nebyla zřízena. Konkrétní povahu investorova použití je třeba vyřešit před produkční aktivací. [Podmínky](https://open-meteo.com/en/terms)
+2. **MET Norway:** podmínky revidované 5. 11. 2026 vyžadují identifikující User-Agent s reálným kontaktem nebo dohledatelným projektovým webem. Výchozí lokální popis aplikace není plnohodnotný kontaktní údaj; pro provoz nastavte `WEATHER_USER_AGENT`. Workflow použije skutečnou URL repozitáře, případně repozitářovou proměnnou. U neveřejného repozitáře může být nutný jiný dostupný kontakt. Podmínky výslovně požadují přečtení, pochopení a přijetí oprávněnou lidskou osobou; toto review takové přijetí nepředstírá. [Podmínky MET](https://docs.api.met.no/doc/TermsOfService)
+3. **Cache MET:** čekat alespoň do `Expires`, používat přesné předchozí `Last-Modified` v `If-Modified-Since`, podporovat gzip a souřadnice nejvýše na čtyři desetinná místa; stejný dotaz pro tuto oblast nejdříve za tři hodiny. Stahování zajišťuje centrální kolektor, návštěvníci API nevolají. [Návod klienta](https://docs.api.met.no/doc/locationforecast/HowTO)
+4. **ČHMÚ:** nebyl nalezen zveřejněný číselný limit katalogu. Používají se pouze potřebné stanice a cache. Samotná dostupnost adresáře není garancí nepřetržitého provozu.
+5. **DWD a Copernicus:** obecná licenční stránka DWD a odkazovaný starší PDF soubor Copernicus nebyly přes výzkumný webový nástroj přímo čitelné. Kontrola proto používá jiný oficiální web DWD a oficiální licenční/ERA5 dokumentaci ECMWF. Nejde o schválení budoucích přímých GRIB adaptérů; jejich konkrétní soubory a podmínky je třeba před zavedením znovu ověřit.
