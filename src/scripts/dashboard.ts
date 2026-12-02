@@ -68,7 +68,7 @@ const contextPlugin = {
   id: 'weatherContext',
   afterDatasetsDraw(chart:Chart){
     if(chart.canvas.id!=='daily-chart'||provider!=='average'||!$<HTMLInputElement>('show-range').checked)return;
-    const ctx=chart.ctx;ctx.save();ctx.strokeStyle='#496871';ctx.lineWidth=1.3;
+    const ctx=chart.ctx;ctx.save();ctx.beginPath();ctx.rect(chart.chartArea.left,chart.chartArea.top,chart.chartArea.width,chart.chartArea.height);ctx.clip();ctx.strokeStyle='#496871';ctx.lineWidth=1.3;
     displayDates().forEach((date:string,i:number)=>{if(date<today)return;const d=average.daily.find(d=>d.date===date);['day_max','day_min','night_min'].forEach((metric,j)=>{const r=d?.metric_ranges?.[metric];if(!r||r.count<2||r.minimum===null||r.maximum===null)return;const bar=chart.getDatasetMeta(j).data[i];if(!bar)return;const x=bar.x,a=chart.scales.y.getPixelForValue(r.minimum),b=chart.scales.y.getPixelForValue(r.maximum);ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-3,a);ctx.lineTo(x+3,a);ctx.moveTo(x-3,b);ctx.lineTo(x+3,b);ctx.stroke();});});ctx.restore();
   },
   beforeDraw(chart: Chart) {
@@ -127,7 +127,13 @@ function makeChart(id: string, config: any) {
 }
 function renderDaily() {
   const dates = displayDates(), ds = dates.map(dayFor), opts = chartOptions();
-  Object.assign(opts.scales.y, dailyTemperatureBounds(ds, provider === 'average' && $<HTMLInputElement>('show-range').checked));
+  const showRanges = provider === 'average' && $<HTMLInputElement>('show-range').checked;
+  // Use exactly the rows read by the custom range renderer, including today's row.
+  const rangeDays = showRanges ? dates.filter(date => date >= today).map(date => average.daily.find(day => day.date === date)) : [];
+  const bounds = dailyTemperatureBounds([...ds, ...rangeDays], showRanges);
+  // Explicit limits keep custom range caps inside the plotting area after tick layout.
+  opts.scales.y.min = bounds.suggestedMin;
+  opts.scales.y.max = bounds.suggestedMax;
   opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index]); };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => { const i = items[0].dataIndex; const d = ds[i]; return `${dateLabel(dates[i], true)} · ${kindName(d?.kind || (dates[i] < today ? 'observation' : 'forecast'))}${d && !d.coverage.complete ? ' · Neúplné období' : ''}`; };
   opts.plugins.tooltip.callbacks.afterBody = (items: any[]) => { const d = ds[items[0].dataIndex]; return d ? `${allSources().find(s => s.id === d.sourceId)?.name}\nDen: ${d.coverage.temperature_hours}/${d.coverage.expected_hours} h · noc: ${d.coverage.night_hours}/${d.coverage.night_expected_hours} h` : 'Data nejsou dostupná'; };
