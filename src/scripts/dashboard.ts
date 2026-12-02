@@ -1,5 +1,6 @@
 import Chart from 'chart.js/auto';
 import { dailyTemperatureBounds } from './chart-bounds.mjs';
+import { sourceTransitions } from './chart-transitions.mjs';
 import {forecastOptions,normalizeFilters,mainRows,historicalDay} from './filters.mjs';
 import { buildModelAverage } from './average.mjs';
 import zoomPlugin from 'chartjs-plugin-zoom';
@@ -157,6 +158,7 @@ function renderHourly() {
   opts.plugins.zoom = { limits: { x: { min: start, max: end, minRange: 6 * HOUR } }, pan: { enabled: true, mode: 'x', modifierKey: 'shift' }, zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'x' } };
   const datasets: any[] = [];
   const sources = shownSources();
+  const transitionSeries: any[] = [];
   const slots = new Map(consensus.records.map(r => [Date.parse(r.time), r]));
   const envelopeTimes = []; for (let t = Math.floor(start / HOUR) * HOUR; t <= end; t += HOUR) envelopeTimes.push(t);
   if ($<HTMLInputElement>('show-range').checked) {
@@ -174,9 +176,19 @@ function renderHourly() {
       const map = new Map(records.filter(r => r.kind === kind).map(r => [Date.parse(r.time), r.temperature]));
       const points = [];
       for (let t = Math.floor(start / step) * step; t <= end; t += step) points.push({ x: Math.round(t), y: map.get(Math.round(t)) ?? null });
+      transitionSeries.push({id:s.id,name:s.name,color:s.color,step,points});
       datasets.push({ label: `${s.name}${s.id === 'consensus' ? ' · hodinový medián' : ''} · ${kindName(kind)}${health(s).stale ? ' · zastaralá' : ''}`, data: points, borderColor: s.color, backgroundColor: s.color, borderWidth: s.id === 'consensus' ? 3 : kind === 'observation' ? 2.5 : 1.6, borderDash: kind === 'observation' ? [] : kind === 'reanalysis' ? [2, 3] : [6, 3], pointRadius: s.id === 'met' ? 1.6 : 0, pointHitRadius: 8, spanGaps: false, tension: 0 });
     }
   }
+  const transitions = sourceTransitions(transitionSeries, (stamp: number) => {
+    if(stamp>=Math.floor(anchorNow()/HOUR)*HOUR)return selectedForecast()?.id;
+    const date=localParts(stamp).date;
+    return historicalDay(data.sources,date,historyId)?.sourceId || reference()?.id;
+  });
+  for(const [a,b] of transitions) datasets.push({
+    label: `${a.sourceName} → ${b.sourceName}`, data:[a,b], borderColor:b.color,
+    borderWidth:2,pointRadius:0,pointHitRadius:0,spanGaps:false,tension:0,
+  });
   makeChart('hourly-chart', { type: 'line', data: { datasets }, options: opts });
   $('hourly-subtitle').textContent = selectedDay ? `${dateLabel(selectedDay, true)} včetně navazující noci do ${settings.day_start}:00. Chybějící hodiny zůstávají prázdné.` : 'Měření plnou čarou · modelová historie tečkovaně · předpovědi přerušovaně.';
   $('resolution-note').textContent = selectedDay && sources.some(s => s.detail_records?.length) ? 'ČHMÚ: původní 10minutové teploty · ostatní zdroje v dostupném kroku.' : 'Přehled: hodinové vzorky · detail dne zachovává 10minutová měření ČHMÚ.';
