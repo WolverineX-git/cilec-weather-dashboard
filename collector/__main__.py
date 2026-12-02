@@ -4,10 +4,10 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from .aggregate import aggregate, comparable_errors, iso, parse_time
+from .aggregate import aggregate, comparable_errors, finite, frost_events, iso, parse_time
 from .adapters import chmi, met_norway, open_meteo
-from .config import LOCATION, ROOT, SETTINGS, TIMEZONE
-from .storage import archive_forecast, merge_records, read_json, write_json
+from .config import ARCHIVE_RETENTION_DAYS, FRESHNESS_HOURS, LOCATION, ROOT, SETTINGS, TIMEZONE
+from .storage import archive_forecast, archive_history, merge_records, read_json, write_json
 
 SOURCES = [
     {"id": "chmi", "name": "ČHMÚ · Poděbrady", "provider": "ČHMÚ", "model": "Poděbrady 0-203-0-11617", "color": "#2e8b6c", "kind": "observation", "url": "https://opendata.chmi.cz/meteorology/climate/", "attribution": "Český hydrometeorologický ústav · CC BY 4.0 · operativní měření", "license_url": "https://opendata.chmi.cz/", "adapter": chmi},
@@ -19,31 +19,87 @@ SOURCES = [
     {"id": "gfs", "name": "Open-Meteo · GFS", "provider": "Open-Meteo / NOAA", "model": "gfs_seamless", "color": "#428f9c", "kind": "forecast", "url": "https://open-meteo.com/en/docs/gfs-api", "attribution": "Open-Meteo.com · NOAA GFS Seamless · CC BY 4.0", "license_url": "https://open-meteo.com/en/licence", "adapter": lambda root, now: open_meteo(root, now, "gfs_seamless", forecast_days=16, soil=True)},
 ]
 
+def source_health(source, now, settings=None):
+    settings = settings or {}
+    rules = {**FRESHNESS_HOURS, **settings.get("freshness_hours", {})}
+    limit = rules.get(source["id"], rules["chmi"] if source.get("kind") == "observation" else rules["default"])
+    available = [r for r in source.get("records", []) if finite(r.get("temperature"))]
+    native = source.get("detail_records") or source.get("records", [])
+    observations = [r for r in native if r.get("kind") == "observation" and finite(r.get("temperature"))]
+    latest_observation = max((r["time"] for r in observations), default=None)
+    latest_valid = max((r["time"] for r in available), default=None)
+    acquired = source.get("last_success")
+    age = max(0, (now - parse_time(acquired)).total_seconds() / 3600) if acquired else None
+    issued = max((r["issued_at"] for r in available if r.get("issued_at")), default=None)
+    reference_age = age
+    if source.get("kind") == "observation" and latest_observation:
+        reference_age = max(age or 0, (now - parse_time(latest_observation)).total_seconds() / 3600)
+    elif source.get("kind") == "forecast" and issued:
+        reference_age = max(age or 0, (now - parse_time(issued)).total_seconds() / 3600)
+    stale = source.get("status") == "stale" or reference_age is None or reference_age > limit
+    future = [r for r in available if r.get("kind") == "forecast" and parse_time(r["time"]) >= now.replace(minute=0, second=0, microsecond=0)]
+    usable = bool(future) if source.get("kind") == "forecast" else bool(available)
+    today = now.astimezone(ZoneInfo(TIMEZONE)).date().isoformat()
+    today_rows = [d for d in source.get("daily", []) if d["date"] == today]
+    incomplete = any(not d["coverage"]["complete"] for d in today_rows) if today_rows else True
+    state = "unavailable" if not usable else "stale" if stale else "incomplete" if incomplete else "current"
+    return {"state": state, "available": usable, "stale": stale,
+            "incomplete": incomplete, "age_hours": round(reference_age, 3) if reference_age is not None else None,
+            "acquisition_age_hours": round(age, 3) if age is not None else None,
+            "max_age_hours": limit, "last_observation_at": latest_observation,
+            "latest_valid_at": latest_valid, "issued_at": issued, "last_success": acquired,
+            "checked_at": iso(now), "current_period_complete": not incomplete}
+
 def process_source(definition, root, now, settings=None):
+    settings = settings or {}
     metadata = {key: value for key, value in definition.items() if key != "adapter"}
+    metadata["mode"] = "production"
     cache = root / "normalized" / (definition["id"] + ".json.gz")
     previous = read_json(cache, {})
     try:
         records, acquired, extras = definition["adapter"](root, now)
+        extras = dict(extras)
+        details = extras.pop("detail_records", [])
         if definition["kind"] != "forecast":
             records = merge_records(previous.get("records", []), records)
+            if details:
+                details = merge_records(previous.get("detail_records", []), details)
+            archive_history(root, definition["id"], definition.get("model", definition["id"]),
+                            details or records, now, settings.get("archive_retention_days", ARCHIVE_RETENTION_DAYS))
         else:
-            archive_forecast(root, definition["id"], records, acquired)
+            archive_forecast(root, definition["id"], records, acquired, model=definition.get("model"),
+                             retention_days=settings.get("archive_retention_days", ARCHIVE_RETENTION_DAYS), now=now)
             archived = []
             for record in previous.get("records", []):
                 stamp = parse_time(record["time"])
                 if stamp < now.replace(minute=0, second=0, microsecond=0) and parse_time(record["acquired_at"]) <= stamp:
                     archived.append({**record, "kind": "archived_forecast"})
-            records = merge_records(archived, records)
+            # Archive the complete provider response first. Only the public view
+            # drops expired forecast slots; a cached snapshot is never shortened.
+            current = [r for r in records if parse_time(r["time"]) >= now.replace(minute=0, second=0, microsecond=0)]
+            for record in records:
+                stamp = parse_time(record["time"])
+                if stamp < now.replace(minute=0, second=0, microsecond=0) and parse_time(record["acquired_at"]) <= stamp:
+                    archived.append({**record, "kind": "archived_forecast"})
+            records = merge_records(archived, current)
         oldest = now - timedelta(days=16)
         records = [row for row in records if parse_time(row["time"]) >= oldest]
+        details = [row for row in details if parse_time(row["time"]) >= oldest]
+        native = details or records
         source = {**metadata, **extras, "status": "ok", "last_success": acquired, "error": None,
-                  "records": records, "daily": aggregate(records, settings=settings)}
-        write_json(cache, source)
+                  "records": records, "detail_records": details, "daily": aggregate(native, settings=settings)}
     except Exception as error:
         source = {**metadata, **previous, "status": "stale" if previous.get("records") else "unavailable",
                   "error": str(error), "last_success": previous.get("last_success"),
-                  "records": previous.get("records", []), "daily": aggregate(previous.get("records", []), settings=settings)}
+                  "records": previous.get("records", []), "detail_records": previous.get("detail_records", []),
+                  "daily": aggregate(previous.get("detail_records") or previous.get("records", []), settings=settings)}
+    source["mode"] = "production"
+    source["processed_at"] = iso(now)
+    source["last_checked_at"] = iso(now)
+    source["frost_events"] = frost_events(source.get("detail_records") or source["records"], settings.get("frost_threshold", 0), source["id"], now)
+    source["health"] = source_health(source, now, settings)
+    if source.get("last_success"):
+        write_json(cache, source)
     return source
 
 def run(data_root=None, output=None, now=None):
@@ -54,10 +110,27 @@ def run(data_root=None, output=None, now=None):
     settings = {**SETTINGS, **configuration}
     if not 0 <= settings["day_start"] < settings["night_start"] <= 23:
         raise ValueError("Denní interval musí splňovat 0 ≤ day_start < night_start ≤ 23")
+    if not isinstance(settings.get("archive_retention_days", ARCHIVE_RETENTION_DAYS), int) or settings.get("archive_retention_days", ARCHIVE_RETENTION_DAYS) < 365:
+        raise ValueError("Produkční archive_retention_days musí být alespoň 365 dnů")
+    for key, limit in settings.get("freshness_hours", {}).items():
+        if not finite(limit) or limit <= 0:
+            raise ValueError(f"Neplatné freshness_hours pro {key}")
+    definitions = list(SOURCES)
+    for station in settings.get("additional_stations", []):
+        if station["id"] == "0-203-0-11617":
+            continue
+        source_id = station.get("source_id", "chmi_" + station["id"])
+        if any(s["id"] == source_id for s in definitions):
+            raise ValueError("Duplicitní identifikátor doplňkové stanice")
+        definitions.append({**SOURCES[0], "id": source_id, "name": "ČHMÚ · " + station["name"],
+                            "model": station["name"] + " " + station["id"], "color": station.get("color", "#658f51"),
+                            "adapter": lambda root, now, station=station: chmi(root, now, station)})
     sources = []
-    for definition in SOURCES:
+    families = {"met": "ecmwf_ifs", "openmeteo": "ecmwf_ifs", "aladin": "aladin", "icon": "icon", "gfs": "gfs"}
+    for definition in definitions:
         print(f"Načítám {definition['name']}…", flush=True)
         source = process_source(definition, data_root, now, settings)
+        source["model_family"] = families.get(source["id"], source.get("model", source["id"]))
         sources.append(source)
         print(f"  {source['status']}: {len(source['records'])} časových vzorků" + (f" · {source['error']}" if source.get("error") else ""), flush=True)
     reference = next((s for s in sources if s["id"] == "chmi"), {"records": []})
@@ -68,12 +141,12 @@ def run(data_root=None, output=None, now=None):
     start = local_today - timedelta(days=14)
     end = local_today + timedelta(days=14)
     # Keep one extra morning for the final night's aggregation, but dashboard window is explicit.
-    payload = {"schema_version": 1, "generated_at": iso(now), "timezone": TIMEZONE,
+    payload = {"schema_version": 2, "version": "1.1.0", "mode": "production", "generated_at": iso(now), "timezone": TIMEZONE,
                "location": LOCATION, "settings": settings,
                "period": {"start": start.isoformat(), "today": local_today.isoformat(), "end": end.isoformat()},
                "sources": sources,
                "methodology": {"night": "Noc náleží datu svého začátku; 18:00–06:00 následujícího dne.",
-                               "duration": "Hodinové okamžité vzorky; počty hodin jsou orientační, řídké šestihodinové body se nezapočítávají.",
+                               "duration": "ČHMÚ: 10minutové vzorky, modely: hodinové vzorky; délky jsou diskrétní aproximace, řídké šestihodinové body se nezapočítávají.",
                                "spread": "Rozpětí dostupných modelů není interval spolehlivosti; Yr a IFS nejsou nezávislé modely.",
                                "history": "ČHMÚ = operativní měření stanice; ERA5 = zpětná modelová reanalýza se zpožděním přibližně 5 dnů."}}
     if not any(s["records"] for s in sources):

@@ -44,8 +44,6 @@ def open_meteo(root, now, model="best_match", history=False, forecast_days=16, s
     records = []
     for index, timestamp in enumerate(hourly.get("time", [])):
         stamp = parse_time(timestamp + "Z" if not timestamp.endswith("Z") else timestamp)
-        if not history and stamp < now.replace(minute=0, second=0, microsecond=0):
-            continue
         row = base_record(stamp, acquired, "reanalysis" if history else "forecast")
         row["temperature"] = checked(temperatures[index] if index < len(temperatures) else None, -90, 60)
         # Open-Meteo totals end at the timestamp; align to our interval-start
@@ -69,8 +67,6 @@ def met_norway(root, now):
     records = []
     for index, point in enumerate(rows):
         stamp = parse_time(point["time"])
-        if stamp < now.replace(minute=0, second=0, microsecond=0):
-            continue
         row = base_record(stamp, acquired, "forecast", issued)
         details = point["data"]["instant"]["details"]
         row["temperature"] = checked(details.get("air_temperature"), -90, 60)
@@ -84,23 +80,26 @@ def met_norway(root, now):
         raise ValueError("MET Norway: prázdná předpověď")
     return records, acquired, {"native_resolution": "1 h, později 6 h; řídké body bez interpolace"}
 
-def station_distance():
-    lat1, lat2 = radians(LOCATION["latitude"]), radians(STATION["latitude"])
+def station_distance(station=None):
+    station = station or STATION
+    lat1, lat2 = radians(LOCATION["latitude"]), radians(station["latitude"])
     dlat = lat2 - lat1
-    dlon = radians(STATION["longitude"] - LOCATION["longitude"])
+    dlon = radians(station["longitude"] - LOCATION["longitude"])
     return round(6371 * 2 * asin(sqrt(sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2)), 1)
 
-def chmi(root, now):
-    """Exact hourly T/T05 from 10-min observations, SRA10M summed only if six exist."""
+def chmi(root, now, station=None):
+    """Preserve native 10-minute observations; separately expose hourly samples."""
+    station_meta = station or STATION
     files = []
     errors = []
     def get_day(date):
         compact = date.strftime("%Y%m%d")
-        filename = f"10m-{STATION['id']}-{compact}.json"
+        filename = f"10m-{station_meta['id']}-{compact}.json"
         current = date >= now.date() - timedelta(days=1)
         prefix = "now/data" if current else "recent/data/10min"
         url = f"https://opendata.chmi.cz/meteorology/climate/{prefix}/{filename}"
-        return fetch_json(url, root / "raw" / "chmi" / (compact + ".json.gz"), ttl_seconds=3600 if current else 86400, now=now)
+        cache_directory = "chmi" if station_meta["id"] == STATION["id"] else "chmi_" + station_meta["id"]
+        return fetch_json(url, root / "raw" / cache_directory / (compact + ".json.gz"), ttl_seconds=3600 if current else 86400, now=now)
     with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {executor.submit(get_day, now.date() - timedelta(days=offset)): offset for offset in range(16)}
         for future in as_completed(futures):
@@ -111,6 +110,7 @@ def chmi(root, now):
     if not files:
         raise ValueError("ČHMÚ: nelze stáhnout žádný den měření")
     observed = {}
+    native = {}
     rain = defaultdict(dict)
     acquired_latest = max(acquired for _, acquired in files)
     for payload, acquired in files:
@@ -125,6 +125,17 @@ def chmi(root, now):
             stamp = parse_time(timestamp)
             if stamp > now or not finite(value):
                 continue
+            native_stamp = stamp - timedelta(minutes=10) if element == "SRA10M" else stamp
+            native_key = iso(native_stamp)
+            detail = native.setdefault(native_key, base_record(native_stamp, acquired, "observation"))
+            detail["interval_hours"] = 1 / 6
+            detail["precipitation_interval_hours"] = 1 / 6
+            native_field = "temperature" if element == "T" else "soil_temperature" if element == "T05" else "precipitation"
+            detail[native_field] = checked(value, -90 if element == "T" else -60 if element == "T05" else 0, 60 if element == "T" else 65 if element == "T05" else 1000)
+            if element == "T05":
+                detail["soil_depth"] = "5 cm"
+            detail.setdefault("quality_codes", {})[native_field] = quality
+            detail["quality"] = "ČHMÚ: QUALITY=0 kvalitní / 5 neznámá kvalita; operativní měření"
             if element == "SRA10M":
                 # Provider accumulation ends at stamp; our hourly interval begins at key.
                 hour = (stamp - timedelta(minutes=10)).replace(minute=0, second=0, microsecond=0)
@@ -147,6 +158,8 @@ def chmi(root, now):
     records = sorted(observed.values(), key=lambda row: row["time"])
     if not any(row["temperature"] is not None for row in records):
         raise ValueError("ČHMÚ Poděbrady: chybí platné měření T")
-    return records, acquired_latest, {"station": {**STATION, "distance_km": station_distance()},
-                                       "native_resolution": "10 minut; pro srovnání vzorek v celou UTC hodinu",
+    details = sorted(native.values(), key=lambda row: row["time"])
+    return records, acquired_latest, {"station": {**station_meta, "distance_km": station_distance(station_meta)},
+                                       "detail_records": details,
+                                       "native_resolution": "10 minut pro extrémy a mráz; hodinové vzorky pro srovnání",
                                        "warnings": [f"Nedostupné denní soubory: {len(errors)}"] if errors else []}

@@ -1,0 +1,13 @@
+{
+  "additional_stations": [
+    {
+      "source_id": "chmi_semcice",
+      "name": "Semčice",
+      "id": "0-203-0-11561",
+      "gh_id": "P2SEMC01",
+      "latitude": 50.3671,
+      "longitude": 15.0036,
+      "elevation": 234
+    }
+  ]
+}
