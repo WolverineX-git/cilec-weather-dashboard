@@ -8,7 +8,7 @@ Závislosti instalujte pomocí `npm.cmd ci` a `python -m pip install -r requirem
 
 ## Hodinová automatizace na GitHubu
 
-Workflow `Weather data and dashboard` je připraven pro cron `17 * * * *` a ruční `workflow_dispatch`. Cron používá UTC a spouští se v 17. minutě každé hodiny; změna letního času nemění hodinovou frekvenci. GitHub může běh zpozdit nebo přeskočit. U veřejného repozitáře bez aktivity mohou být plánované workflow automaticky pozastaveny; zkontrolujte stránku Actions a [oficiální pravidla plánovaných běhů](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+Workflow `Weather data and dashboard` používá cron `37 * * * *` a ruční `workflow_dispatch`. Cron je nastaven na 37. minutu každé hodiny UTC. Změna letního času nemění hodinovou frekvenci. GitHub může běh zpozdit nebo přeskočit. U veřejného repozitáře bez aktivity mohou být plánované workflow automaticky pozastaveny. Stav ověřte v Actions podle [pravidel plánovaných běhů](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 
 Sběr se provádí na výchozí větvi a trvalý adresář `data/` se obnoví z větve `weather-data`. Po úspěšných kontrolách workflow nahrazuje její jediný snapshot commit se zachováním všech aktuálně uchovávaných souborů. `--force-with-lease` chrání před přepsáním neočekávané změny větve. Běžné zdrojové commity na `main` se nezapisují.
 
@@ -22,7 +22,7 @@ Automatický časovač ověřujte skutečným během s událostí `schedule`, na
 gh run list --repo WolverineX-git/cilec-weather-dashboard --event schedule --limit 5 --json databaseId,event,status,conclusion,createdAt
 ```
 
-Stav workflow `active`, platný cron, úspěšný `push` ani ruční `workflow_dispatch` samy o sobě nedokazují funkční časovač. Zkontrolujte také výchozí větev, oprávnění Actions a [stav GitHubu](https://www.githubstatus.com/). Při [incidentu 2. prosince 2026](https://www.githubstatus.com/incidents/121bhnw0ptrb) GitHub hlásil i ztracené spouštěcí události. Ověřovací pětiminutový cron je pouze dočasný diagnostický prostředek; provozní plán zůstává jednou za hodinu v 17. minutě.
+Stav workflow `active`, platný cron, úspěšný `push` ani ruční `workflow_dispatch` samy o sobě nedokazují funkční časovač. Zkontrolujte také výchozí větev, oprávnění Actions a [stav GitHubu](https://www.githubstatus.com/). Workflow vzniklo během [incidentu 2. prosince 2026](https://www.githubstatus.com/incidents/121bhnw0ptrb), při kterém GitHub hlásil ztracené spouštěcí události. Po incidentu se hodinový cron změnil ze 17. na 37. minutu, aby se plán znovu zaregistroval. Obnovení ověřte dvěma po sobě jdoucími běhy `schedule`, zápisem na `weather-data` a porovnáním posledního měření v archivu a na Pages.
 
 | Problém | Kontrola a náprava |
 |---|---|

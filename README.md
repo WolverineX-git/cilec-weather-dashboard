@@ -100,7 +100,7 @@ Projekt se nyní provozuje lokálně. Vzdálený repozitář nebyl vytvořen a a
    git push -u origin main
    ```
 
-3. V Actions povolte workflow. Sběr lze spustit ručně přes **Actions → Weather data and dashboard → Run workflow**; plán je každou hodinu v 17. minutě UTC. GitHub negarantuje přesný čas spuštění.
+3. V Actions povolte workflow. Sběr lze spustit ručně přes **Actions → Weather data and dashboard → Run workflow**. Plán je každou hodinu v 37. minutě UTC. GitHub negarantuje přesný čas spuštění.
 4. Workflow zakládá a spravuje pomocnou větev `weather-data`. Ukládá v ní provozní adresář `data/` jako jediný aktuální snapshot commit. Nepoužívejte tuto větev pro zdrojový kód ani ruční úpravy.
 5. Pro zveřejnění až po samostatném rozhodnutí nastavte **Settings → Pages → Source → GitHub Actions** a repozitářovou proměnnou `ENABLE_PAGES_DEPLOY` na `true`. Bez této proměnné workflow pouze sbírá, ověřuje a sestavuje.
 
