@@ -2,7 +2,7 @@ name: Weather data and dashboard
 
 on:
   schedule:
-    - cron: '37 * * * *'
+    - cron: '36 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
