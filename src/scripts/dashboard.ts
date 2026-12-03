@@ -1,4 +1,5 @@
 import Chart from 'chart.js/auto';
+import type { ChartType, TooltipModel } from 'chart.js';
 import { dailyTemperatureBounds } from './chart-bounds.mjs';
 import { sourceTransitions } from './chart-transitions.mjs';
 import {forecastOptions,normalizeFilters,mainRows,historicalDay} from './filters.mjs';
@@ -18,6 +19,7 @@ type Dashboard = { mode?: 'production' | 'demo'; generated_at: string; timezone:
 
 Chart.register(zoomPlugin);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const scrollableCharts = matchMedia('screen and (max-width: 960px)');
 const number = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 });
 const fmt = (v: unknown, suffix = '') => typeof v === 'number' && Number.isFinite(v) ? number.format(v) + suffix : '—';
 const duration = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) return '—'; const m = Math.round(v * 60); return m % 60 ? `${Math.floor(m / 60) ? `${Math.floor(m / 60)} h ` : ''}${m % 60} min` : `${m / 60} h`; };
@@ -123,7 +125,53 @@ Chart.register(contextPlugin);
 function chartOptions(): any {
   return { responsive: true, maintainAspectRatio: false, animation: false, interaction: { intersect: false, mode: 'index' }, color: css('--muted'), plugins: { legend: { display: false }, tooltip: { backgroundColor: '#15343c', titleFont: { family: 'DM Sans', size: 12 }, bodyFont: { family: 'DM Sans', size: 11 }, padding: 12, cornerRadius: 6, callbacks: { label: (ctx: any) => `${ctx.dataset.label}: ${fmt(ctx.parsed.y, ' °C')}` } } }, scales: { x: { grid: { display: false }, border: { display: false }, ticks: { color: css('--muted'), font: { family: 'DM Sans', size: 12 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 14 } }, y: { border: { display: false }, grid: { color: css('--grid'), drawTicks: false }, ticks: { color: css('--muted'), font: { family: 'DM Sans', size: 12 }, padding: 9, callback: (v: number) => fmt(v, '°') }, suggestedMin: -5, suggestedMax: 10 } } };
 }
+function hideChartTooltip() {
+  const popup = $('chart-tooltip');
+  if (popup.hidden) return;
+  popup.hidden = true;
+  for (const id of ['daily-chart', 'hourly-chart']) {
+    const tooltip = charts.get(id)?.tooltip;
+    if (tooltip?.getActiveElements().length) tooltip.setActiveElements([], { x: 0, y: 0 });
+  }
+}
+
+function showChartTooltip({ chart, tooltip }: { chart: Chart; tooltip: TooltipModel<ChartType> }) {
+  if (!tooltip.opacity) {
+    hideChartTooltip();
+    return;
+  }
+  const popup = $('chart-tooltip');
+  const title = document.createElement('strong');
+  title.textContent = tooltip.title.join('\n');
+  const body = document.createElement('div');
+  body.textContent = [
+    ...tooltip.beforeBody,
+    ...tooltip.body.flatMap(row => [...row.before, ...row.lines, ...row.after]),
+    ...tooltip.afterBody,
+    ...tooltip.footer,
+  ].join('\n');
+  popup.replaceChildren(title, body);
+  popup.hidden = false;
+
+  const margin = 8;
+  const bounds = chart.canvas.getBoundingClientRect();
+  const scrollport = chart.canvas.closest('.chart-scroll')!.getBoundingClientRect();
+  const anchorX = Math.max(scrollport.left, Math.min(scrollport.right, bounds.left + tooltip.caretX));
+  const anchorY = bounds.top + tooltip.caretY;
+  const width = document.documentElement.clientWidth;
+  const height = document.documentElement.clientHeight;
+  const above = anchorY - popup.offsetHeight - margin;
+  const top = above >= margin ? above : anchorY + margin;
+  popup.style.left = `${Math.max(margin, Math.min(anchorX - popup.offsetWidth / 2, width - popup.offsetWidth - margin))}px`;
+  popup.style.top = `${Math.max(margin, Math.min(top, height - popup.offsetHeight - margin))}px`;
+}
+
 function makeChart(id: string, config: any) {
+  if (scrollableCharts.matches && (id === 'daily-chart' || id === 'hourly-chart')) {
+    // Touch browsers can emit mouseout immediately after a tap.
+    config.options.events = ['click'];
+    Object.assign(config.options.plugins.tooltip, { enabled: false, external: showChartTooltip });
+  }
   charts.get(id)?.destroy();
   const chart = new Chart($(id) as HTMLCanvasElement, config); charts.set(id, chart);
 }
@@ -136,7 +184,7 @@ function renderDaily() {
   // Explicit limits keep custom range caps inside the plotting area after tick layout.
   opts.scales.y.min = bounds.suggestedMin;
   opts.scales.y.max = bounds.suggestedMax;
-  opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index]); };
+  opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index], !scrollableCharts.matches); };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => { const i = items[0].dataIndex; const d = ds[i]; return `${dateLabel(dates[i], true)} · ${kindName(d?.kind || (dates[i] < today ? 'observation' : 'forecast'))}${d && !d.coverage.complete ? ' · Neúplné období' : ''}`; };
   opts.plugins.tooltip.callbacks.afterBody = (items: any[]) => { const d = ds[items[0].dataIndex]; return d ? `${allSources().find(s => s.id === d.sourceId)?.name}\nDen: ${d.coverage.temperature_hours}/${d.coverage.expected_hours} h · noc: ${d.coverage.night_hours}/${d.coverage.night_expected_hours} h` : 'Data nejsou dostupná'; };
   makeChart('daily-chart', { type: 'bar', data: { labels: dates.map((d: string, i: number) => `${d === today && !isSnapshot ? 'Dnes' : dateLabel(d)}${ds[i] && !ds[i]!.coverage.complete ? '*' : ''}`), datasets: [['day_max', '#d76647'], ['day_min', '#dfa347'], ['night_min', '#4e82bd']].map(([key, color]) => ({ label: names[key], data: ds.map(d => metricValue(d, key)), backgroundColor: dates.map((d: string) => color + (d >= today ? '9e' : 'e8')), borderColor: color, borderWidth: 0, borderRadius: 2, categoryPercentage: .72, barPercentage: .88 })) }, options: opts });
@@ -155,7 +203,7 @@ function renderHourly() {
   opts.scales.x = { type: 'linear', min: start, max: end, grid: { display: false }, border: { display: false }, ticks: { color: css('--muted'), font: { family: 'DM Sans', size: 12 }, maxTicksLimit: range === 1 || selectedDay ? 8 : 10, callback: (t: number) => new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', day: 'numeric', month: 'numeric', ...(end - start < 3 * DAY ? { hour: '2-digit' as const } : {}) }).format(t) } };
   opts.interaction = { mode: 'nearest', axis: 'x', intersect: false };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => timeLabel(items[0].parsed.x);
-  opts.plugins.zoom = { limits: { x: { min: start, max: end, minRange: 6 * HOUR } }, pan: { enabled: true, mode: 'x', modifierKey: 'shift' }, zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: true }, mode: 'x' } };
+  opts.plugins.zoom = { limits: { x: { min: start, max: end, minRange: 6 * HOUR } }, pan: { enabled: !scrollableCharts.matches, mode: 'x', modifierKey: 'shift' }, zoom: { wheel: { enabled: true, modifierKey: 'ctrl' }, pinch: { enabled: !scrollableCharts.matches }, mode: 'x' } };
   const datasets: any[] = [];
   const sources = shownSources();
   const transitionSeries: any[] = [];
@@ -293,6 +341,7 @@ function renderSources() {
   $('source-details').innerHTML = data.sources.map(s => `<article class="source-detail"><h3><span class="swatch" style="--swatch:${esc(s.color)}"></span> ${esc(s.name)}</h3><div>${esc(s.model)}</div><span class="source-health ${health(s).state==='current'?'':'quality-warning'}">${healthLabel(s)} · stáří dat ${fmt(health(s).age_hours,' h')} / limit ${fmt(health(s).max_age_hours,' h')}</span><div>Úspěšně získáno: ${s.last_success ? esc(timeLabel(s.last_success)) : 'nedostupné'}</div>${s.health?.last_observation_at ? `<div>Poslední měření: ${esc(timeLabel(s.health.last_observation_at))}</div>`:''}${s.station ? `<div>Stanice ${esc(s.station.name)} · ${fmt(s.station.distance_km)} km · ${s.station.elevation} m n. m.</div>` : ''}<div>${esc(s.native_resolution || '')}</div>${s.error ? `<p class="source-error">${esc(s.error)}</p>` : ''}${s.warnings?.map(w => `<p>${esc(w)}</p>`).join('') || ''}<p>${esc(s.attribution)}</p><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Dokumentace zdroje</a></article>`).join('');
 }
 function renderAll() {
+  hideChartTooltip();
   try{localStorage.setItem('cilec-filters',JSON.stringify({provider,period,range,showRange:$<HTMLInputElement>('show-range').checked,extra:[...visibleSources]}));}catch{}
   $<HTMLSelectElement>('provider').disabled=period==='history';
   $('main-provenance').textContent=`Historie: ${reference()?.name || 'nedostupná'}; ${historyId==='era5'?'modelová reanalýza pro bod Čilce; chybějící nebo neúplné denní teploty doplňuje měření ČHMÚ Poděbrady (zdroj uveden u každého dne)':'skutečné měření stanice Poděbrady'}. Předpověď: ${selectedForecast()?.name || 'nedostupná'}. Úsečky ukazují rozpětí modelových extrémů, nikoli nejistotu průměru.`;
@@ -305,7 +354,14 @@ function renderAll() {
   $('print-method').textContent = `${mode==='demo'?'Demonstrační režim – fiktivní meteorologická data. ':''}Metodika: den ${settings.day_start}:00–${settings.night_start}:00; noc ${settings.night_start}:00–${settings.day_start}:00 následujícího dne patří datu začátku noci. Hranice ${settings.frost_threshold} °C a ${settings.cold_threshold} °C jsou orientační. ČHMÚ: extrémy a trvání z 10minutových měření, hodinové vzorky jen pro srovnání. Události mrazu pokračují přes půlnoc; mezery nepotvrzují kontinuitu. Průměr: denní agregace z hodinové aritmetické průměrné křivky jedinečných modelů. Medián a rozpětí jednotlivých modelových extrémů jsou samostatná analytika. Modelové rodiny se nezapočítávají vícekrát. Neúplný úhrn srážek se nezobrazuje. Rozpětí není interval spolehlivosti. Europe/Prague. Zpracováno ${timeLabel(data.generated_at)}. Získání a platnost každého zdroje jsou uvedeny u zdrojů.`;
   renderSummary(); renderWeek(); renderDaily(); renderHourly(); renderFrostEvents(); renderComparisons(); renderExtra(); renderTable(); renderSources();
 }
-function openDay(date: string) { if (!date) return; selectedDay = date; $<HTMLInputElement>('selected-day').value = date; renderHourly(); renderFrostEvents(); $('hodinovy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function openDay(date: string, scrollToDetail = true) {
+  if (!date) return;
+  selectedDay = date;
+  $<HTMLInputElement>('selected-day').value = date;
+  renderHourly();
+  renderFrostEvents();
+  if (scrollToDetail) $('hodinovy').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 function buttonState(id: string, key: string, value: string) { $(id).querySelectorAll<HTMLButtonElement>('button').forEach(b => { const active = b.dataset[key] === value; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); }); }
 function reset() { for (const id of ['history-metric', 'forecast-metric']) $<HTMLSelectElement>(id).value = 'night_min'; period = 'all'; provider = 'average'; $<HTMLInputElement>('show-range').checked=true; weekProvider = 'average'; range = 7; selectedDay = null; $<HTMLSelectElement>('provider').value = 'average'; $<HTMLSelectElement>('week-provider').value = 'average'; $<HTMLInputElement>('selected-day').value = today; buttonState('period-control', 'period', period); buttonState('range-control', 'range', '7'); visibleSources.clear(); $('source-toggles').querySelectorAll<HTMLInputElement>('input').forEach(i=>i.checked=false); $('source-toggles').querySelectorAll<HTMLInputElement>('input').forEach(i => i.checked = false); renderAll(); }
 
@@ -373,6 +429,11 @@ async function init() {
     $('day-start').addEventListener('input', () => $<HTMLInputElement>('night-start').setCustomValidity(''));
     for (const id of ['history-metric', 'forecast-metric']) $<HTMLSelectElement>(id).value = 'night_min';
     renderSources(); renderAll();
+    window.addEventListener('scroll', hideChartTooltip, { capture: true, passive: true });
+    document.addEventListener('click', event => {
+      if (!(event.target instanceof Element) || !event.target.matches('#daily-chart, #hourly-chart')) hideChartTooltip();
+    });
+    scrollableCharts.addEventListener('change', renderAll);
     // Refresh a precomputed static artifact; collection remains in Python/Actions.
     if (!isSnapshot && mode !== 'demo') setInterval(async () => { try { const r = await fetch(`${$('prehled').dataset.base}data/dashboard.json`, { cache: 'no-cache' }); if (r.ok) { const next = await r.json(); if (next.generated_at !== data.generated_at) window.location.reload(); } } catch { /* retain visible snapshot */ } }, 5 * 60 * 1000);
   } catch (error) { $('load-error').hidden = false; $('load-error').textContent = `Dashboard nemohl načíst data: ${(error as Error).message}`; $('updated-at').textContent = 'Data nejsou dostupná'; }
