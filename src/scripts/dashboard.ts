@@ -177,6 +177,8 @@ function makeChart(id: string, config: any) {
 }
 function renderDaily() {
   const dates = displayDates(), ds = dates.map(dayFor), opts = chartOptions();
+  opts.events = ['click', 'mouseout'];
+  opts.interaction.intersect = true;
   const showRanges = provider === 'average' && $<HTMLInputElement>('show-range').checked;
   // Use exactly the rows read by the custom range renderer, including today's row.
   const rangeDays = showRanges ? dates.filter(date => date >= today).map(date => average.daily.find(day => day.date === date)) : [];
@@ -430,6 +432,27 @@ async function init() {
     for (const id of ['history-metric', 'forecast-metric']) $<HTMLSelectElement>(id).value = 'night_min';
     renderSources(); renderAll();
     window.addEventListener('scroll', hideChartTooltip, { capture: true, passive: true });
+    for (const scrollport of document.querySelectorAll<HTMLElement>('.chart-scroll')) {
+      let start: { x: number; y: number } | undefined;
+      let moved = false;
+      scrollport.addEventListener('pointerdown', event => {
+        start = { x: event.clientX, y: event.clientY };
+        moved = false;
+        if (event.pointerType === 'touch') hideChartTooltip();
+      });
+      scrollport.addEventListener('pointermove', event => {
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 8) moved = true;
+      });
+      scrollport.addEventListener('pointerup', () => { start = undefined; });
+      scrollport.addEventListener('pointercancel', () => {
+        start = undefined;
+        moved = true;
+      });
+      // Some touch browsers dispatch a click even after a horizontal drag.
+      scrollport.addEventListener('click', event => {
+        if (moved) event.stopPropagation();
+      }, { capture: true });
+    }
     document.addEventListener('click', event => {
       if (!(event.target instanceof Element) || !event.target.matches('#daily-chart, #hourly-chart')) hideChartTooltip();
     });
