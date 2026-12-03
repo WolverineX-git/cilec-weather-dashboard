@@ -1,9 +1,14 @@
 name: Weather data and dashboard
+run-name: ${{ github.event_name == 'schedule' && 'native_schedule' || github.event_name == 'push' && github.event.head_commit.message || inputs.fallback_run_id != '' && format('fallback_scheduler/{0}', inputs.fallback_run_id) || 'manual_dispatch' }}
 
 on:
   schedule:
     - cron: '36 * * * *'
   workflow_dispatch:
+    inputs:
+      fallback_run_id:
+        description: Internal fallback run ID. Leave blank for a manual update.
+        type: string
   push:
     branches: [main]
     paths-ignore:
@@ -16,10 +21,35 @@ permissions:
 concurrency:
   group: weather-data-and-dashboard
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  fallback-admission:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.fallback_run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+    outputs:
+      run: ${{ steps.admit.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Recheck snapshot inside the weather concurrency group
+        id: admit
+        run: python3 -m scheduler.fallback admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FALLBACK_RUN_ID: ${{ inputs.fallback_run_id }}
+
   collect-and-build:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: fallback-admission
+    if: >-
+      !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && (needs.fallback-admission.result == 'skipped' || needs.fallback-admission.outputs.run == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -66,6 +96,9 @@ jobs:
 
       - name: Test meteorological calculations
         run: python -m unittest discover -s collector/tests -v
+
+      - name: Test fallback scheduler
+        run: python -m unittest discover -s tests -p test_fallback_scheduler.py
 
       - name: Collect and aggregate available sources
         run: python -m collector

@@ -1,0 +1,10 @@
+{
+  "check_minutes": 15,
+  "target_minutes": 60,
+  "max_age_minutes": 90,
+  "trial_hours": 12,
+  "max_cycles": 48,
+  "native_successes": 3,
+  "native_minute_utc": 36,
+  "native_lateness_minutes": 20
+}

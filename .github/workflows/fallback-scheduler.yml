@@ -1,0 +1,73 @@
+name: Weather fallback scheduler
+run-name: ${{ inputs.chain == '' && 'fallback/start' || format('fallback/{0}/{1}/{2}', inputs.chain, inputs.cycle, inputs.previous) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: Internal chain ID. Leave blank for manual activation.
+        type: string
+      cycle:
+        description: Internal cycle number. Leave blank for manual activation.
+        type: string
+      previous:
+        description: Internal predecessor run ID. Leave blank for manual activation.
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: weather-fallback-scheduler
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  validate:
+    name: Validate activation
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+    outputs:
+      root: ${{ steps.validate.outputs.root }}
+      cycle: ${{ steps.validate.outputs.cycle }}
+      deadline: ${{ steps.validate.outputs.deadline }}
+      admitted: ${{ steps.validate.outputs.admitted }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate activation and timer
+        id: validate
+        run: python3 -m scheduler.fallback preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ inputs.chain }}
+          CYCLE: ${{ inputs.cycle }}
+
+  check:
+    name: Check weather after Wait Timer
+    needs: validate
+    if: needs.validate.outputs.admitted != ''
+    environment: fallback-scheduler
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Decide and dispatch
+        run: python3 -m scheduler.fallback check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ needs.validate.outputs.root }}
+          CYCLE: ${{ needs.validate.outputs.cycle }}
+          DEADLINE: ${{ needs.validate.outputs.deadline }}
+          ADMITTED: ${{ needs.validate.outputs.admitted }}
