@@ -177,6 +177,9 @@ function makeChart(id: string, config: any) {
 }
 function renderDaily() {
   const dates = displayDates(), ds = dates.map(dayFor), opts = chartOptions();
+  // Give each date and temperature enough width without skipping labels.
+  $('daily-chart').parentElement?.style.setProperty('--daily-min-width', `${dates.length * 58 + 56}px`);
+  opts.scales.x.ticks.autoSkip = false;
   opts.events = ['click', 'mouseout'];
   opts.interaction.intersect = true;
   const showRanges = provider === 'average' && $<HTMLInputElement>('show-range').checked;
@@ -465,6 +468,13 @@ async function init() {
   } catch (error) { $('load-error').hidden = false; $('load-error').textContent = `Dashboard nemohl načíst data: ${(error as Error).message}`; $('updated-at').textContent = 'Data nejsou dostupná'; }
 }
 $('theme-toggle').addEventListener('click', () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; try { localStorage.setItem('cilec-theme', theme); } catch { /* private storage */ } if (data) renderAll(); });
-window.addEventListener('beforeprint', () => { allRows = true; if (data) { renderTable(); charts.forEach(c => c.resize()); } });
-window.addEventListener('afterprint', () => charts.forEach(c => c.resize()));
+function resizeChartsForPrint(printing: boolean) {
+  const daily = charts.get('daily-chart');
+  const ticks = daily?.options.scales?.x?.ticks;
+  if (ticks && 'autoSkip' in ticks) ticks.autoSkip = printing;
+  charts.forEach(chart => chart.resize());
+  daily?.update('none');
+}
+window.addEventListener('beforeprint', () => { allRows = true; if (data) { renderTable(); resizeChartsForPrint(true); } });
+window.addEventListener('afterprint', () => resizeChartsForPrint(false));
 init();

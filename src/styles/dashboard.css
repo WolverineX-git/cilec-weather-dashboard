@@ -71,3 +71,8 @@
 @media print {
   .chart-tooltip { display: none; }
 }
+
+@media screen {
+  .daily-panel .chart-scroll { overflow-x: auto; }
+  .daily-panel .daily-chart { min-width: var(--daily-min-width, 0px); }
+}
