@@ -1,5 +1,5 @@
 import Chart from 'chart.js/auto';
-import type { ChartType, TooltipModel } from 'chart.js';
+import type { ChartType, Scale, TooltipModel } from 'chart.js';
 import { dailyTemperatureBounds } from './chart-bounds.mjs';
 import { sourceTransitions } from './chart-transitions.mjs';
 import {forecastOptions,normalizeFilters,mainRows,historicalDay} from './filters.mjs';
@@ -186,6 +186,9 @@ function renderDaily() {
   // Explicit limits keep custom range caps inside the plotting area after tick layout.
   opts.scales.y.min = bounds.suggestedMin;
   opts.scales.y.max = bounds.suggestedMax;
+  opts.scales.x.ticks.callback = function (this: Scale, dayIndex: number) {
+    return [this.getLabelForValue(dayIndex), fmt(metricValue(ds[dayIndex], 'night_min'), ' °C')];
+  };
   opts.onClick = (_event: unknown, elements: any[]) => { if (elements.length) openDay(dates[elements[0].index], !scrollableCharts.matches); };
   opts.plugins.tooltip.callbacks.title = (items: any[]) => { const i = items[0].dataIndex; const d = ds[i]; return `${dateLabel(dates[i], true)} · ${kindName(d?.kind || (dates[i] < today ? 'observation' : 'forecast'))}${d && !d.coverage.complete ? ' · Neúplné období' : ''}`; };
   opts.plugins.tooltip.callbacks.afterBody = (items: any[]) => { const d = ds[items[0].dataIndex]; return d ? `${allSources().find(s => s.id === d.sourceId)?.name}\nDen: ${d.coverage.temperature_hours}/${d.coverage.expected_hours} h · noc: ${d.coverage.night_hours}/${d.coverage.night_expected_hours} h` : 'Data nejsou dostupná'; };
